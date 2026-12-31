@@ -1,0 +1,27 @@
+# The RedSea library and paladinfs CLI share the workspace's release metadata.
+
+[package]
+name = "paladin-core"
+description = "RedSea filesystem reader and writer — Paladin project"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+readme.workspace = true
+
+# Library target (default): src/lib.rs
+# Binary target (the CLI):  src/bin/paladinfs.rs
+
+[dependencies]
+base64 = "0.23"
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+same-file = "1"
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }

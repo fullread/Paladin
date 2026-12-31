@@ -1,0 +1,51 @@
+PALADIN 1.0.0  |  WINDOWS x64
+RedSea filesystem browser and command-line tools
+
+Extract the entire ZIP to a folder. You can run both programs from that
+folder without installing Rust. The desktop app uses Windows OpenGL.
+
+Windows code signing
+--------------------
+Paladin is free, public-domain software distributed without a commercial
+code-signing certificate. Windows may display an unrecognized publisher
+warning.
+
+The complete source code is available for independent inspection and
+compilation. SHA-256 checksums are provided with each release to verify
+download integrity.
+
+Browse an image without changing it
+----------------------------------
+1. Double-click paladin.exe. Click the splash screen or press a key.
+2. Choose File > Open ISO... and browse to your ISO or disk image.
+3. Select Open read-only, choose the detected RedSea volume and click Open.
+   If you know the volume's byte offset, you can enter it manually.
+4. Double-click a file in the center listing to preview it. Use Save as...
+   for a plain file or Save expanded... for the contents of a .Z archive.
+   Leave both range fields blank to save the whole file.
+
+Writable mode is the default. Edits go directly to the mounted image.
+To keep the original intact, start read-only and use File > Edit a copy...
+before making changes. File > Create ISO... creates a new disc image.
+
+Use PowerShell
+--------------
+Open PowerShell in the extracted folder. For the last two commands,
+replace .\TempleOS.iso with the path to your own image.
+
+    .\paladinfs.exe --version
+    .\paladinfs.exe --help
+    .\paladinfs.exe --image ".\TempleOS.iso" volumes --json
+    .\paladinfs.exe --image ".\TempleOS.iso" verify --json
+
+Close any writable mount before running verify, cat or extract.
+
+Reference
+---------
+README.md covers the GUI and CLI. The build instructions and source links
+in README.md and REDSEA-SPEC.md refer to the full source workspace.
+LICENSE covers Paladin. The licenses folder contains third-party notices.
+SHA256SUMS.txt lists the SHA-256 digests of the other files in this folder.
+
+Supply your own disk images. Boot in QEMU requires a separate installation
+of QEMU for x86-64.

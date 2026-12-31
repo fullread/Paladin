@@ -1,0 +1,2 @@
+[alias]
+update-archive-links = "run --locked -p paladin-gui --example update-archive-links --"

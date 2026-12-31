@@ -1,0 +1,54 @@
+# GitHub release assets, including copies saved at the repository root
+/dist/
+/Paladin-*.zip
+/Paladin-*.zip.sha256
+
+# Cargo outputs and local reports
+target/
+/audits/
+Cargo.lock.bak
+*.crate
+*.exe
+*.pdb
+*.log
+__pycache__/
+*.py[cod]
+
+# Local TempleOS fixtures, extracted examples and disk images
+src-terry/
+/FileSysRedSea.HC
+/StartOS.HC.Z
+/saved.bin
+/span.txt
+/span.txt.Z
+*.[iI][sS][oO]
+*.[iI][mM][gG]
+*.[iI][mM][gG].bak
+*.[iI][sS][oO].bak
+*.qcow2
+*.vhd
+*.vhdx
+*.vdi
+*.vmdk
+
+# Per-machine configuration and credentials
+.env
+.env.local
+.cargo/credentials
+.cargo/credentials.toml
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Patch / merge artifacts
+*.orig
+*.rej
