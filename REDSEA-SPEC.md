@@ -8,7 +8,9 @@ An independent reader or writer can use the field layouts, sector addressing, di
 
 ## Source citations
 
-Paladin links are relative to the workspace root. The table lists selected TempleOS files. Native citations give the path relative to the optional `src-terry/` tree and the line number in the expanded file. The workspace README explains how to obtain the fixtures. [Fixture setup](README.md#release-tests-with-templeos-fixtures)
+The root specification links to Paladin source files in the same checkout. The copies in the Cargo packages link to the corresponding release tag on GitHub.
+
+The table lists selected TempleOS files. Native citations give the path relative to the optional `src-terry/` tree and the line number in the expanded file. The workspace README explains how to obtain the fixtures. [Fixture setup](README.md#release-tests-with-templeos-fixtures)
 
 | File | Role |
 |---|---|
@@ -333,7 +335,7 @@ When a proposed rename changes either the TempleOS disk-read rule or Paladin's p
 
 - **Expanded** opens by default and displays the original, uncompressed bytes.
 - **Stored only** displays the stored bytes. The GUI offers no **Expanded** view and shows no decompression error.
-- **Stored with error** displays the stored bytes in hex alongside the decompression error. The GUI checks the header and decodes the requested range, so this outcome applies when the initial preview encounters the damage. [Preview implementation](paladin-gui/src/panels/preview.rs#L84) · [Damaged single-dot preview regression](paladin-gui/src/app/import_tests.rs#L193)
+- **Stored with error** displays the stored bytes in hex alongside the decompression error. The GUI checks the header and decodes the requested range, so this outcome applies when the initial preview encounters the damage. [Preview implementation](paladin-gui/src/panels/preview.rs#L84) · [Damaged single-dot preview regression](paladin-gui/src/app/import_tests.rs#L203)
 
 On a writable mount, a valid `/host.Z` with the flag clear also opens in **Expanded** view. Choosing **Decompress** or running `paladinfs --image disk.img decompress /host.Z` replaces `/host.Z` with `/host` if that name is available and the result fits. A decoding error during conversion leaves the original file intact. [Single-dot conversion regression](paladin-core/tests/convert_file.rs#L128)
 

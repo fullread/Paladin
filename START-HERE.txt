@@ -1,6 +1,12 @@
 PALADIN 1.0.0  |  WINDOWS x64
 RedSea filesystem browser and command-line tools
 
+If you have the source code, see "Building and testing" in README.md or
+download the Windows x64 ZIP from the release page below. The page also
+lists the SHA-256 checksums for the Windows and source ZIPs.
+
+https://github.com/fullread/Paladin/releases/tag/v1.0.0
+
 Extract the entire ZIP to a folder. You can run both programs from that
 folder without installing Rust. The desktop app uses Windows OpenGL.
 

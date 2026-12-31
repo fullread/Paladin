@@ -92,7 +92,7 @@ fn table_cells(line: &str) -> Option<Vec<&str>> {
     Some(row.split('|').map(str::trim).collect())
 }
 
-fn test_lines(source: &str) -> Result<BTreeMap<&str, usize>> {
+pub(crate) fn test_lines<'a>(source: &'a str, path: &str) -> Result<BTreeMap<&'a str, usize>> {
     let mut tests = BTreeMap::new();
     let mut has_test_attribute = false;
     for (index, line) in source.lines().map(str::trim).enumerate() {
@@ -104,12 +104,10 @@ fn test_lines(source: &str) -> Result<BTreeMap<&str, usize>> {
             continue;
         }
         if has_test_attribute {
-            if let Some((name, _)) = line.strip_prefix("fn ").and_then(|s| s.split_once('('))
-                && name.starts_with("read_only_preview_")
-            {
+            if let Some((name, _)) = line.strip_prefix("fn ").and_then(|s| s.split_once('(')) {
                 ensure!(
                     tests.insert(name.trim_end(), index + 1).is_none(),
-                    "ambiguous #[test] fn {name} in {GUI_TESTS}"
+                    "ambiguous #[test] fn {name} in {path}"
                 );
             }
             has_test_attribute = false;
@@ -181,7 +179,7 @@ fn link_edits<'a>(spec: &'a str, source: &str) -> Result<Vec<LinkEdit<'a>>> {
         "invalid table divider"
     );
 
-    let tests = test_lines(source)?;
+    let tests = test_lines(source, GUI_TESTS)?;
     let mut remaining = BTreeMap::from(CASES);
     let mut edits = Vec::new();
     for row in lines.map_while(table_cells) {

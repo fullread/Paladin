@@ -1,18 +1,20 @@
-# Paladin 1.0
+# <img src="https://raw.githubusercontent.com/fullread/Paladin/v1.0.0/paladin-gui/assets/paladin-icon.png" width="40" alt=""> Paladin 1.0
 
-Paladin is a filesystem browser, command-line tool and Rust library for
-Terry A. Davis's **RedSea** filesystem. Browse a TempleOS disc, preview a
-compressed HolyC file, export a directory or build a bootable ISO with your
-own project added.
+Browse and edit **TempleOS RedSea** disk images on Windows. Preview compressed
+HolyC files, export folders, or build a bootable ISO with your own project.
+Paladin includes a desktop app, the `paladinfs` command-line tool and a Rust library.
 
-[Windows quick start](#windows-quick-start) · [CLI reference](#cli) · [Rust library](#rust-library) · [Build and test](#building-and-testing) · [RedSea specification](REDSEA-SPEC.md)
+**[Download Paladin 1.0 for Windows x64](https://github.com/fullread/Paladin/releases/download/v1.0.0/Paladin-1.0.0-windows-x64.zip)** · [SHA-256 checksum](https://github.com/fullread/Paladin/releases/download/v1.0.0/Paladin-1.0.0-windows-x64.zip.sha256) · [Release notes and source](https://github.com/fullread/Paladin/releases/tag/v1.0.0)
+
+[Quick start](#windows-quick-start) · [Desktop guide](#desktop-guide) · [CLI reference](#cli) · [Rust library](#rust-library) · [Build and test](#building-and-testing) · [RedSea specification](REDSEA-SPEC.md) · [Contributing](#feedback-and-contributions)
 
 ## Windows quick start
 
-1. Extract the entire **Windows x64 ZIP** and open `paladin.exe`. The portable
-   build uses Windows OpenGL and requires no Rust installation.
+1. Extract the entire **Windows x64 ZIP** and run `paladin.exe`. The portable
+   build uses Windows OpenGL and requires no installation. The executables
+   are [unsigned](#windows-code-signing).
 2. Click the splash screen or press a key. Choose **File → Open ISO...** and
-   select a TempleOS ISO or raw disk image.
+   select your own TempleOS ISO or raw disk image.
 3. Select **Open read-only** to protect the original. Select the detected
    volume and click **Open**. Double-click a file to preview its contents.
 4. Choose **Save as…** to export a file or **Save expanded…** to export the
@@ -20,6 +22,8 @@ own project added.
 
 **Writable mounting is the default.** Edits affect the image directly.
 Use **File → Edit a copy…** on a read-only mount to make changes in a separate file.
+
+![Paladin on Windows showing the Demos folder of a read-only RedSea image and the expanded HolyC source of Fibonacci.HC.Z](https://raw.githubusercontent.com/fullread/Paladin/main/.github/assets/paladin-preview.jpg)
 
 To try the CLI without an existing disk image, open PowerShell in the extracted
 folder. Choose a new filename for the blank RedSea data ISO.
@@ -52,9 +56,14 @@ Paladin is free, public-domain software distributed without a commercial
 code-signing certificate. Windows may display an unrecognized publisher
 warning.
 
-The complete source code is available for independent inspection and
-compilation. SHA-256 checksums are provided with each release to verify
-download integrity.
+The [release page](https://github.com/fullread/Paladin/releases/tag/v1.0.0)
+lists SHA-256 checksums for both ZIPs. To verify the Windows download,
+run this command in PowerShell in the download folder and compare the hash
+with the Windows entry. You can also [build from source](#building-and-testing).
+
+```powershell
+Get-FileHash .\Paladin-1.0.0-windows-x64.zip -Algorithm SHA256
+```
 
 ## Desktop guide
 
@@ -717,9 +726,11 @@ cargo build --locked --release -p paladin-core
 ```text
 ./                          ← workspace root
 ├── README.md               ← this file
+├── CONTRIBUTING.md         ← reporting issues and submitting changes
 ├── START-HERE.txt          ← quick start for the portable Windows ZIP
 ├── LICENSE                 ← Unlicense full text
 ├── REDSEA-SPEC.md          ← on-disk format and archive codec
+├── tools/                  ← release builds, documentation checks and QEMU tests
 ├── paladin-gui/            ← desktop app, panels, dialogs, and interaction tests
 └── paladin-core/           ← Rust crate (library + CLI)
     ├── src/
@@ -744,12 +755,12 @@ Windows GUI needs a native linker and resource compiler. For the MSVC
 toolchain, install the Visual Studio C++ build tools and Windows SDK. For
 GNU, see the MinGW notes below. Python 3 is used by the release scripts.
 
-Each Cargo source package includes the shared README, format specification,
-and license. The canonical copies are at the workspace root. Follow source links
-from the [root specification](REDSEA-SPEC.md) in a source checkout. Native HolyC
-citations also require the `src-terry/` reference tree described below. To update the packaged copies
-after editing the root spec or license, run `python tools/sync_package_docs.py`
-before packaging.
+Each Cargo source package includes the shared README, format specification
+and license. The [root specification](REDSEA-SPEC.md) links to files in your
+checkout. The two package copies link to the matching release tag on GitHub.
+Native HolyC citations use the optional [reference files](#release-tests-with-templeos-fixtures).
+After changing the specification, license or workspace version, run
+`python tools/sync_package_docs.py` before packaging.
 
 Run the following commands from the full Paladin workspace on Windows.
 
@@ -886,6 +897,14 @@ metadata or deletion history.
 Paladin edits disk images on the host. To run TempleOS itself, use a virtual
 machine such as QEMU with a bootable TempleOS ISO. Paladin does not include
 an emulator, a HolyC compiler or an operating system.
+
+## Feedback and contributions
+
+[Report a bug or suggest a feature](https://github.com/fullread/Paladin/issues/new/choose).
+Include the steps to reproduce a problem and keep private disk images out of
+public reports. See [Contributing](https://github.com/fullread/Paladin/blob/main/CONTRIBUTING.md) for the development workflow
+and [Windows CI](https://github.com/fullread/Paladin/actions/workflows/windows.yml)
+for the latest automated checks.
 
 ## License and credits
 

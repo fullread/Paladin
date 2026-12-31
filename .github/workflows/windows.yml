@@ -1,0 +1,49 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Windows x64 (MSVC)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Build the workspace
+        run: cargo build --locked --workspace
+
+      - name: Check archive recognition links
+        run: cargo update-archive-links --check
+
+      - name: Run tests without external TempleOS fixtures
+        run: cargo test --locked --workspace --all-targets
+
+      - name: Run documentation tests
+        run: cargo test --locked --workspace --doc
+
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Build documentation
+        run: cargo doc --locked --workspace --no-deps --document-private-items

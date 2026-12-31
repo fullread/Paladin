@@ -1,0 +1,45 @@
+name: Bug report
+description: Report unexpected behavior in Paladin or its documentation.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping us reproduce the problem. This report is public.
+        Keep private disk images off GitHub. Remove personal paths, filenames
+        and file contents from any commands, screenshots or logs you share.
+  - type: input
+    id: environment
+    attributes:
+      label: Paladin version and operating system
+      description: |
+        Use the release number, a commit ID or the output of `.\paladinfs.exe --version`.
+      placeholder: Paladin 1.0.0 on Windows 11 x64
+    validations:
+      required: true
+  - type: input
+    id: image
+    attributes:
+      label: Image and mount mode
+      description: If relevant, include the image type, read-only or writable mode and any manual volume offset.
+      placeholder: TempleOS 5.03 ISO, read-only, automatic detection
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the menu choices, exact command or a small code example. If possible, start with a blank image.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the exact error message, if any. Mention whether the image changed.
+    validations:
+      required: true
