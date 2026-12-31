@@ -311,6 +311,18 @@ The commands below use `paladinfs` on your `PATH`. In PowerShell, use
 `.\paladinfs.exe` from the extracted Windows folder. Run `paladinfs --help`
 for the complete syntax.
 
+**Git Bash on Windows** can rewrite RedSea paths such as `/` and `/Kernel`
+before passing them to `paladinfs.exe`. Prefix the command with
+`MSYS2_ARG_CONV_EXCL='*'` to disable conversion for all arguments in that
+command only. Use relative or Windows-style paths for host files.
+
+This example reads the root directory of the image created in the
+[Windows quick start](#windows-quick-start). Run it from the extracted folder.
+
+```bash
+MSYS2_ARG_CONV_EXCL='*' ./paladinfs.exe --image workspace.iso stat / --json
+```
+
 | Task | Commands |
 | --- | --- |
 | Choose a volume | [`volumes` and `info`](#detect-volumes-and-read-boot-fields) |
