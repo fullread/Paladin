@@ -470,7 +470,7 @@ pub fn verify_volume<R: Read + Seek>(image: &mut RedSeaImage<R>) -> VerifyReport
     }
     let (source, offset) = image.inspection_source();
     match crate::iso::verify_native_boot_if_present(source, offset) {
-        Ok(checked) => report.boot_checked = checked,
+        Ok(boot) => report.boot_checked = !matches!(boot, crate::iso::NativeBoot::Absent),
         Err(e) => {
             report.boot_checked = true;
             report.issue(
@@ -484,3 +484,6 @@ pub fn verify_volume<R: Read + Seek>(image: &mut RedSeaImage<R>) -> VerifyReport
     report.ok = report.issue_count == 0;
     report
 }
+
+mod boot;
+pub use boot::{BootStatus, boot_status};

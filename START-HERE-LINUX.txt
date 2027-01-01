@@ -1,0 +1,67 @@
+PALADIN 1.1.0  |  LINUX  |  DEBIAN 13 amd64
+RedSea filesystem browser and command-line tools
+
+Get the Linux build
+-------------------
+Choose Paladin-1.1.0-debian-amd64.tar.gz and its matching .sha256 file
+under v1.1.0 at https://github.com/fullread/Paladin/releases.
+In the download folder, verify the archive before extracting it.
+
+    sha256sum -c Paladin-1.1.0-debian-amd64.tar.gz.sha256
+
+Extract the archive. Open a terminal in the folder containing bin/ and
+share/. Check the extracted files, then run Paladin as your regular user.
+
+    sha256sum -c SHA256SUMS.txt
+    ./bin/paladinfs --version
+    ./bin/paladin
+
+The CLI prints "paladinfs 1.1.0" and can run without a desktop. The GUI
+uses OpenGL on X11 or Wayland. For file pickers, use xdg-desktop-portal
+with a backend for your desktop. Zenity provides fallback dialogs.
+If you have the source tree, see "Debian 13 source build" in README.md.
+
+Browse an image without changing it
+----------------------------------
+1. Click the splash screen or press a key.
+2. Choose File > Open ISO... and select your own ISO or raw disk image.
+3. Select Open read-only, choose a RedSea volume and click Open.
+4. Double-click a file to preview it. Use Save as... for a plain file
+   or Save expanded... for decoded archive bytes. Leave the range
+   fields blank to save the whole file.
+
+Writable mode is the default. Edits go directly to the mounted image.
+To protect the original, open it read-only and use File > Edit a copy...
+before editing. Close any writable mount before running verify, cat or
+extract from another process.
+
+On X11, a drag containing a non-UTF-8 path can fail for the whole batch.
+Use File > Import files... with a compatible picker or import the folder.
+Wayland drops require local file URIs and compositor support for copying.
+Boot in QEMU is optional and uses qemu-system-x86 and qemu-system-gui.
+
+Optional desktop installation
+-----------------------------
+Running directly from the archive needs no installation. To add a menu
+entry and the Wayland shield icon for all users, run these commands from
+the extracted folder. They replace any existing copies at these paths.
+
+    id=io.github.fullread.Paladin
+    sudo install -D -m 755 -t /usr/local/bin bin/paladin bin/paladinfs
+    sudo install -D -m 644 -t /usr/local/share/applications "share/applications/$id.desktop"
+    sudo install -D -m 644 -t /usr/local/share/icons/hicolor/256x256/apps "share/icons/hicolor/256x256/apps/$id.png"
+
+Start Paladin from the application menu. To remove this installation,
+close Paladin and remove just these four files.
+
+    /usr/local/bin/paladin
+    /usr/local/bin/paladinfs
+    /usr/local/share/applications/io.github.fullread.Paladin.desktop
+    /usr/local/share/icons/hicolor/256x256/apps/io.github.fullread.Paladin.png
+
+Reference
+---------
+README.md covers the GUI and CLI. REDSEA-SPEC.md describes the disk
+format and archive codec. Its source links point to the matching version
+on GitHub. LICENSE covers Paladin. The licenses folder contains third-party
+notices for the Linux build.

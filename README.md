@@ -1,29 +1,28 @@
-# <img src="https://raw.githubusercontent.com/fullread/Paladin/v1.0.0/paladin-gui/assets/paladin-icon.png" width="40" alt=""> Paladin 1.0
+# <img src="https://raw.githubusercontent.com/fullread/Paladin/main/paladin-gui/assets/paladin-icon.png" width="40" alt=""> Paladin 1.1.0
 
-Browse and edit **TempleOS RedSea** disk images on Windows. Preview compressed
-HolyC files, export folders, or build a bootable ISO with your own project.
+Browse and edit **TempleOS RedSea** disk images on Windows and Linux. Preview
+compressed HolyC files, export folders, or build a bootable ISO with your own project.
 Paladin includes a desktop app, the `paladinfs` command-line tool and a Rust library.
 
-**[Download Paladin 1.0 for Windows x64](https://github.com/fullread/Paladin/releases/download/v1.0.0/Paladin-1.0.0-windows-x64.zip)** · [SHA-256 checksum](https://github.com/fullread/Paladin/releases/download/v1.0.0/Paladin-1.0.0-windows-x64.zip.sha256) · [Release notes and source](https://github.com/fullread/Paladin/releases/tag/v1.0.0)
+**[Downloads, checksums and release notes](https://github.com/fullread/Paladin/releases)** · [Windows quick start](#windows-quick-start) · [Linux quick start](#linux-quick-start)
 
-[Quick start](#windows-quick-start) · [Desktop guide](#desktop-guide) · [CLI reference](#cli) · [Rust library](#rust-library) · [Build and test](#building-and-testing) · [RedSea specification](REDSEA-SPEC.md) · [Contributing](#feedback-and-contributions)
+[Desktop guide](#desktop-guide) · [CLI reference](#cli) · [Rust library](#rust-library) · [Build and test](#building-and-testing) · [RedSea specification](REDSEA-SPEC.md) · [Contributing](#feedback-and-contributions)
+
+Look for **v1.1.0** on the releases page. If the version you need is not
+listed, [build from source](#building-and-testing) using the matching checkout.
+
+| Platform | Archive |
+| --- | --- |
+| Windows x64 | `Paladin-1.1.0-windows-x64.zip` |
+| Linux on Debian 13 amd64 (X11 or Wayland) | `Paladin-1.1.0-debian-amd64.tar.gz` |
+| Source for both platforms | `Paladin-1.1.0-source.zip` |
 
 ## Windows quick start
 
-1. Extract the entire **Windows x64 ZIP** and run `paladin.exe`. The portable
-   build uses Windows OpenGL and requires no installation. The executables
-   are [unsigned](#windows-code-signing).
-2. Click the splash screen or press a key. Choose **File → Open ISO...** and
-   select your own TempleOS ISO or raw disk image.
-3. Select **Open read-only** to protect the original. Select the detected
-   volume and click **Open**. Double-click a file to preview its contents.
-4. Choose **Save as…** to export a file or **Save expanded…** to export the
-   decoded bytes of a TempleOS `.Z` archive.
-
-**Writable mounting is the default.** Edits affect the image directly.
-Use **File → Edit a copy…** on a read-only mount to make changes in a separate file.
-
-![Paladin on Windows showing the Demos folder of a read-only RedSea image and the expanded HolyC source of Fibonacci.HC.Z](https://raw.githubusercontent.com/fullread/Paladin/main/.github/assets/paladin-preview.jpg)
+Extract the entire **Windows x64 ZIP** and run `paladin.exe`. The portable
+build uses Windows OpenGL and requires no installation. The executables
+are [unsigned](#windows-code-signing). Follow [Open your first image](#open-your-first-image)
+to try the desktop app.
 
 To try the CLI without an existing disk image, open PowerShell in the extracted
 folder. Choose a new filename for the blank RedSea data ISO.
@@ -34,13 +33,43 @@ folder. Choose a new filename for the blank RedSea data ISO.
 .\paladinfs.exe --image workspace.iso verify
 ```
 
+## Linux quick start
+
+Use a Debian 13 amd64 desktop with OpenGL and either X11 or Wayland.
+Download the archive and its matching `.sha256` file to the same folder.
+Check the archive before extracting it.
+
+```sh
+sha256sum -c Paladin-1.1.0-debian-amd64.tar.gz.sha256
+```
+
+Extract the archive and open a terminal in the folder containing `bin/` and
+`share/`. Run `./bin/paladin` to start the desktop app or
+`./bin/paladinfs --version` to check the CLI. For menu integration and the
+Wayland shield icon, follow the Linux quick start included with the archive.
+If you have the source tree, see [Debian 13 source build](#debian-13-source-build).
+
+## Open your first image
+
+1. Click the splash screen or press a key. Choose **File → Open ISO...** and
+   select your own TempleOS ISO or raw disk image.
+2. Select **Open read-only** to protect the original. Select the detected
+   volume and click **Open**. Double-click a file to preview its contents.
+3. Choose **Save as…** to export a file or **Save expanded…** to export the
+   decoded bytes of a TempleOS `.Z` archive.
+
+**Writable mounting is the default.** Edits affect the image directly.
+Use **File → Edit a copy…** on a read-only mount to make changes in a separate file.
+
+![Paladin on Windows showing the Demos folder of a read-only RedSea image and the expanded HolyC source of Fibonacci.HC.Z](https://raw.githubusercontent.com/fullread/Paladin/main/.github/assets/paladin-preview.jpg)
+
 ### Platforms and source builds
 
-Paladin 1.0 supports Windows x64. **Linux support is planned for a future
-release.** The current GUI has no X11 or Wayland backend.
-The macOS GUI has not been verified.
+Both platforms use the same RedSea library, CLI commands and desktop tools.
+Debian 13 amd64 is the Linux reference platform. Other Linux distributions
+and the macOS GUI have not been verified.
 
-From a source checkout on Windows, run `cargo run --locked --release -p paladin-gui`.
+From a source checkout, run `cargo run --locked --release -p paladin-gui`.
 To build the library and CLI independently of the GUI, run
 `cargo build --locked --release -p paladin-core`.
 
@@ -56,13 +85,13 @@ Paladin is free, public-domain software distributed without a commercial
 code-signing certificate. Windows may display an unrecognized publisher
 warning.
 
-The [release page](https://github.com/fullread/Paladin/releases/tag/v1.0.0)
-lists SHA-256 checksums for both ZIPs. To verify the Windows download,
-run this command in PowerShell in the download folder and compare the hash
-with the Windows entry. You can also [build from source](#building-and-testing).
+To verify the Windows download, run this command in PowerShell in the
+download folder. Compare the hash with the matching `.zip.sha256` file
+from [GitHub Releases](https://github.com/fullread/Paladin/releases).
+You can also [build from source](#building-and-testing).
 
 ```powershell
-Get-FileHash .\Paladin-1.0.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\Paladin-1.1.0-windows-x64.zip -Algorithm SHA256
 ```
 
 ## Desktop guide
@@ -75,10 +104,16 @@ The window opens at up to 1280 × 800 logical pixels and adjusts to smaller
 displays. Drag the panel dividers to change the space for the tree, listing
 and preview. Scroll the listing horizontally to see columns beyond the pane.
 
-Paladin scans for RedSea volumes on 512-byte boundaries. A single match is
-selected automatically. If several match, choose one by its byte offset and
-size, then click **Open**. You can also choose **Enter offset manually** and
-type a decimal or hexadecimal byte offset, even while the scan is running.
+Paladin scans for RedSea volumes on 512-byte boundaries. Each row shows the
+byte offset, sector count and TempleOS boot status. Hover over a row for the
+reason. **Bootable**, **Not bootable** and **Boot status unknown** use the
+same [boot checks as the CLI](#detect-volumes-and-read-boot-fields).
+If an editor prevents a stable check, close it and choose **Rescan**.
+
+Paladin selects a single match automatically. If several match, click the
+row you want and choose **Open**. You can open any listed volume regardless
+of its boot status. You can also choose **Enter offset manually** and type
+a decimal or hexadecimal byte offset, even while the scan is running.
 When you open a detected volume, Paladin checks the image file's identity and
 the selected volume's boot fields, verifies that the volume still fits inside
 the image, and probes its root self-record. If a check fails, your current
@@ -155,7 +190,9 @@ Comparison is read-only in either mount mode. It compares live entries by exact,
 
 The status bar shows the total space and largest contiguous run marked free in the allocation bitmap. A RedSea file needs a single run large enough for its stored bytes. Growing the parent directory can consume space first, and the writer rejects a run that overlaps a live entry. Use **View → Verify volume…** to check directory references, the allocation bitmap, and native TempleOS boot references. The dialog shows each issue's message and its path when available. To see the recorded cluster for issues that have one, close any writable mount and run `paladinfs --image disk.img verify --json`.
 
-After closing an external editor, click **Refresh space** on the read-only mount to reread the allocation bitmap. You can also reopen **Verify volume…** to run a fresh check. Each scan holds a shared read lock. You can run verification directly in the session that owns the writable mount.
+The right side of the status bar shows whether the selected volume has a recognized TempleOS boot path. **Bootable** means the native ISO boot structures or installed hard-disk loader and live kernel references passed inspection. **Not bootable** means no loader was found or a recognized boot path failed validation. **Boot status unknown** indicates unfamiliar boot code or an unavailable inspection. Hover over the indicator for details. This check does not start the operating system or check the disk's partition selection.
+
+After closing an external editor, click **Refresh space** on the read-only mount to reread the allocation bitmap and boot status. You can also reopen **Verify volume…** to run a fresh check. Each scan holds a shared read lock. You can run verification directly in the session that owns the writable mount.
 
 Open **View → Allocation map…** to see how those sectors are distributed. Hover over a block to see its RedSea sector range and counts of free, allocated, and boot or bitmap sectors. Click a block to zoom in, use **Back** to zoom out, or choose **Show run** to inspect the largest contiguous free range. Soft-deleted files whose allocations are retained still count as allocated.
 
@@ -167,7 +204,7 @@ In **File → Create ISO… → Bootable TempleOS ISO**, select the distribution
 
 To replace a previous output, first choose **File → Close Volume** if this window has that ISO or a hard link to it mounted, even read-only. Close any other session editing the output. A separate distribution template can stay mounted read-only. Then open **File → Create ISO…**, load the recipe, enable **Allow replacing the selected output ISO**, and choose the previous output.
 
-With a bootable image open, choose **File → Boot in QEMU…**. Paladin looks for the x86-64 QEMU system emulator on your PATH and in the usual Windows install folder, or prompts you to select the executable. QEMU starts with the ISO as a read-only CD, 512 MiB of memory, two CPUs, and networking disabled. Close the VM window to resume edits.
+With a bootable image open, choose **File → Boot in QEMU…**. Paladin looks for the x86-64 QEMU system emulator on your PATH. On Windows it also checks the usual installation folder. If the search fails, select the executable when prompted. QEMU starts with the ISO as a read-only CD, 512 MiB of memory, two CPUs, and networking disabled. Close the VM window to resume edits.
 
 ### Add files and inspect timestamps
 
@@ -177,7 +214,17 @@ writes for new entries, appear as **Not recorded**.
 
 Choose **File → New File...** to open the **Add file** dialog. Select **Compress as TempleOS .Z** to encode the selected host file. The dialog shows the stored archive name. When expansion would produce a different filename from the one you entered, it also shows that name before you create the archive. Ordinary imports and drag-and-drop copy the host bytes directly, including already encoded archives.
 
-The **Add file** dialog and drag-and-drop check the destination name and available contiguous space before reading a stored file's contents. With compression selected, Paladin encodes to a temporary file and allocates space for the resulting archive. A compressible host file can therefore fit even when its original size exceeds the largest free run.
+Choose **File → Import files…** to select one or more host files for the current writable folder. Paladin keeps their original names and bytes. If an import fails, for example because a name already exists, Paladin continues with the other files and shows the results for the whole batch. Successful imports remain in the image.
+
+On Linux, a filename can contain bytes outside UTF-8. The listing and tree
+show those bytes as escapes such as `\xFE`. In **Add file**, leave the name
+field blank when prompted to keep the original bytes, or type a new name.
+On X11, a single non-UTF-8 path can prevent an entire drag from reaching
+Paladin. Use **File → Import files…** with a picker that supports these
+names, or **Import folder…** to bring in the containing folder. Native
+Wayland drops preserve the original bytes in local file URIs.
+
+The **Add file** dialog, **Import files…** and drag-and-drop check the destination name and available contiguous space before reading a stored file's contents. With compression selected, Paladin encodes to a temporary file and allocates space for the resulting archive. A compressible host file can therefore fit even when its original size exceeds the largest free run.
 
 ### Preview and export files
 
@@ -307,9 +354,9 @@ A full directory can move to a new extent. The latter method returns
 
 ## CLI
 
-The commands below use `paladinfs` on your `PATH`. In PowerShell, use
-`.\paladinfs.exe` from the extracted Windows folder. Run `paladinfs --help`
-for the complete syntax.
+The commands below use `paladinfs` on your `PATH`. From the extracted folder,
+use `.\paladinfs.exe` in PowerShell or `./bin/paladinfs` on Linux.
+Run `paladinfs --help` for the complete syntax.
 
 **Git Bash on Windows** can rewrite RedSea paths such as `/` and `/Kernel`
 before passing them to `paladinfs.exe`. Prefix the command with
@@ -332,7 +379,7 @@ MSYS2_ARG_CONV_EXCL='*' ./paladinfs.exe --image workspace.iso stat / --json
 | Check a volume | [`space` and `verify`](#space-and-verification) |
 | Build discs | [`create-iso` and `build-iso`](#create-and-rebuild-isos) |
 
-Run `paladinfs --version` (or `paladinfs -V`) to check your copy. Paladin 1.0 prints `paladinfs 1.0.0`.
+Run `paladinfs --version` (or `paladinfs -V`) to check your copy. This build prints `paladinfs 1.1.0`.
 
 ### Create and rebuild ISOs
 
@@ -349,6 +396,12 @@ Each command requires a new output filename. Omitting all source and size option
 Add `--json` to any mode to print `kind` (`redsea`, `bootable`, or `standard`) and `output_path`. Blank RedSea discs and bootable discs created with an explicit capacity also report `volume_offset_bytes` and `volume_size_bytes`.
 
 A GUI build recipe can also be written by hand. Relative `template` and `project_folder` paths resolve from the recipe's directory. When saving a recipe, the GUI records inputs beneath that directory as relative paths and inputs elsewhere as absolute paths. Update those absolute paths if the inputs move. A relative output path on the command line resolves from the working directory.
+
+To share a project between Windows and Linux, keep both inputs under the
+recipe directory. Paladin saves relative paths with forward slashes, such as
+`media/TOS_Distro.ISO`. Preserve the spelling and case of each filename.
+For an older recipe with Windows separators, load it and save it again on
+Windows before moving the folder. Linux treats a backslash as part of a filename.
 
 ```json
 {
@@ -483,15 +536,26 @@ destination directory. An output that refers to the input image is rejected.
 ### Detect volumes and read boot fields
 
 `paladinfs --image disk.img volumes` scans 512-byte boundaries and lists every
-detected RedSea volume without mounting one. Each row shows the starting byte
-offset in hexadecimal and the size in decimal bytes, ordered by offset. An
-image with no matches produces only the column headers. Omit `--offset` when
-listing volumes.
+detected RedSea volume in order of starting offset. Each row shows the
+hexadecimal byte offset, decimal byte size and TempleOS boot status. Omit
+`--offset` to see all volumes without selecting one first.
 
-For scripts, use `paladinfs --image disk.img volumes --json`. It writes a JSON
-array to stdout, ordered by starting offset. Each object has two integer fields,
-`offset` and `size`, both measured in bytes. An image with no matches yields
-`[]`. For the 2017 TempleOS ISO the result is `[{"offset":45056,"size":17301504}]`.
+For scripts, `paladinfs --image disk.img volumes --json` writes an array.
+Each object contains integer `offset` and `size` fields in bytes, plus
+`boot_status` and `boot_detail`. An image with no matches yields `[]` in JSON
+or just the column headers in text. The stock 2017 TempleOS ISO produces
+the following result.
+
+```json
+[
+  {
+    "offset": 45056,
+    "size": 17301504,
+    "boot_status": "bootable",
+    "boot_detail": "TempleOS ISO boot catalog, loader and kernel references passed inspection."
+  }
+]
+```
 
 Other commands use the same scan to select a volume. When the scan
 finds one volume, the command runs on that volume. If several match, it
@@ -500,8 +564,25 @@ subcommand to select one. If no volume is found, you can supply a known byte
 offset the same way. Explicit offsets skip the scan and accept decimal or
 `0x`-prefixed hexadecimal values.
 
-`paladinfs --image disk.img info --json` writes one object for the selected
-volume. `sects` and `bitmap_sects` count 512-byte sectors. `drv_offset`,
+`paladinfs --image disk.img info` shows the selected volume's boot sector
+fields and boot status. Add `--json` for one object. Both commands use the
+same per-volume check as the GUI. Use `boot_status` in scripts and
+`boot_detail` for a human-readable explanation.
+
+| Text | JSON `boot_status` | Meaning |
+| --- | --- | --- |
+| Bootable | `"bootable"` | The native ISO boot structures or installed partition loader and their kernel references passed inspection. |
+| Not bootable | `"not_bootable"` | No loader was found, or a recognized boot path failed validation. |
+| Unknown | `"unknown"` | The boot code is unfamiliar or Paladin could not complete the check. |
+
+The check does not execute the loader. If another Paladin session holds the
+image open for editing, `volumes` and `info` can still report readable
+metadata with `"unknown"`. Close the editor and rerun the command for a
+stable reading. An inconclusive check on one volume leaves the other rows
+in the listing. All three statuses are successful reports. Scan errors and
+errors selecting or mounting a volume for `info` still produce a nonzero exit status.
+
+In `info`, `sects` and `bitmap_sects` count 512-byte sectors. `drv_offset`,
 `root_clus`, `data_area`, and `volume_end` are sector numbers on the original
 medium, with `volume_end` one past the last sector. `size_bytes` is the volume
 size in bytes (`sects × 512`). `unique_id` is a string with `0x` followed by
@@ -729,7 +810,7 @@ cargo build --locked --release -p paladin-core
 ./target/release/paladinfs --image Tos_distro_2017.11.20_19-52.iso tree /Kernel --include-deleted --json
 ./target/release/paladinfs --image Tos_distro_2017.11.20_19-52.iso extract /StartOS.HC.Z StartOS.HC.Z
 
-# Select the volume by its byte offset and read its boot fields as JSON.
+# Select the volume by its byte offset and read its boot fields and status as JSON.
 ./target/release/paladinfs --image Tos_distro_2017.11.20_19-52.iso --offset 0xB000 info --json
 ```
 
@@ -740,6 +821,7 @@ cargo build --locked --release -p paladin-core
 ├── README.md               ← this file
 ├── CONTRIBUTING.md         ← reporting issues and submitting changes
 ├── START-HERE.txt          ← quick start for the portable Windows ZIP
+├── START-HERE-LINUX.txt    ← quick start for the Debian archive
 ├── LICENSE                 ← Unlicense full text
 ├── REDSEA-SPEC.md          ← on-disk format and archive codec
 ├── tools/                  ← release builds, documentation checks and QEMU tests
@@ -762,8 +844,8 @@ cargo build --locked --release -p paladin-core
 
 ## Building and testing
 
-Use stable Rust with Cargo. The workspace uses the Rust 2024 edition. The
-Windows GUI needs a native linker and resource compiler. For the MSVC
+Use stable Rust with Cargo. The workspace uses the Rust 2024 edition. Both
+Windows executables need a native linker and resource compiler. For the MSVC
 toolchain, install the Visual Studio C++ build tools and Windows SDK. For
 GNU, see the MinGW notes below. Python 3 is used by the release scripts.
 
@@ -774,11 +856,14 @@ Native HolyC citations use the optional [reference files](#release-tests-with-te
 After changing the specification, license or workspace version, run
 `python tools/sync_package_docs.py` before packaging.
 
-Run the following commands from the full Paladin workspace on Windows.
+Run the following commands from the full Paladin workspace. For Linux
+prerequisites, see [Debian 13 source build](#debian-13-source-build).
 
 ```bash
 cargo build --locked --workspace
-cargo test --locked --workspace
+cargo test --locked --workspace --all-targets
+cargo test --locked --workspace --doc
+cargo update-archive-links --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 cargo doc --locked --workspace --no-deps --document-private-items
@@ -787,20 +872,24 @@ cargo package --locked --workspace
 
 Set `RUSTDOCFLAGS` to `-D warnings` for the strict documentation check. Cargo verifies both source archives locally during packaging.
 
-For a Windows distribution, build the two executables from the full workspace
-with `python tools/build_windows_release.py`. The script uses the locked release
-profile, maps local source and build directories to portable names, and checks
-both binaries for absolute Windows paths. The default output is `target/release`.
-An ordinary Cargo release build can put local paths back in the executables.
-Run the script as the final build before packaging.
+### Release builds
 
-Keep the source and Windows ZIPs and their matching `.zip.sha256` files in
-`dist/` for upload to GitHub Releases. Git ignores this folder so the release
-files stay out of the source tree.
+Build on each target platform from the same workspace revision. Run the
+appropriate script as the last build before packaging. Both scripts use
+the locked release profile and remap local source, dependency and build
+paths. The default output is `target/release`. An ordinary Cargo build can
+put local paths back into the executables.
 
-To check an extracted ZIP without rebuilding, pass the folder containing
-`paladin.exe` and `paladinfs.exe` to
-`python tools/build_windows_release.py --check "path to extracted folder"`.
+| Platform | Build both executables | Check an extracted archive without rebuilding |
+| --- | --- | --- |
+| Windows x64 | `python tools/build_windows_release.py` | `python tools/build_windows_release.py --check "path to extracted folder"` |
+| Debian 13 amd64 | `python3 tools/build_linux_release.py` | `python3 tools/build_linux_release.py --check "path to extracted folder/bin"` |
+
+The Windows check scans for absolute Windows paths. The Linux check looks
+for build directories, home directories and Cargo cache paths in the ELF
+files. Check the CLI with `paladinfs --version` and the GUI in the **Help**
+menu. Keep the Windows ZIP, Debian tarball, shared source ZIP and matching
+`.sha256` files in the Git-ignored `dist/` directory.
 
 The workspace tests check all 32 links in the archive recognition table in
 `REDSEA-SPEC.md`. From the full workspace, run `cargo update-archive-links --check` for a read-only
@@ -817,8 +906,8 @@ In PowerShell, run `cargo package --locked --workspace --target-dir "target/pack
 
 On Windows with the GNU Rust toolchain, if the linker reports
 `cannot find -lshlwapi`, point `LIBRARY_PATH` at the x64 MinGW import
-libraries. The GNU build used to verify Paladin 1.0 could also link directly
-against the system DLL. To try this in PowerShell, set the following variable
+libraries. The GNU linker can also use the system DLL directly.
+To try this in PowerShell, set the following variable
 before running Cargo in the same session.
 
 ```powershell
@@ -831,6 +920,49 @@ error from dlltool, put the x64 MinGW binutils directory containing both
 executables also use `windres.exe` from binutils to embed their version
 in Windows file properties.
 
+### Debian 13 source build
+
+Use the Paladin 1.1.0 source tree on Debian 13 (trixie) amd64. Install
+the build tools and rustup, then run Cargo as your regular user from the
+workspace root. If you already use rustup, omit it from the package list.
+`libarchive-tools` supplies `bsdtar` for an independent ISO extraction test.
+
+```sh
+sudo apt update
+sudo apt install build-essential ca-certificates libarchive-tools python3 rustup
+rustup show active-toolchain
+cargo build --locked --release --workspace --bins
+./target/release/paladinfs --help
+```
+
+To install both programs, the desktop launcher and the shield icon under
+`/usr/local`, run the following from the workspace root after building.
+
+```sh
+sudo sh tools/install-linux.sh
+```
+
+Start **Paladin** from the application menu or run `paladin` in an X11 or
+Wayland desktop session with OpenGL support. You can also run
+`./target/release/paladin` directly. Without the installed desktop entry
+and icon, Wayland desktops may show a generic icon.
+
+For file pickers, use `xdg-desktop-portal` with a backend
+for your desktop, such as `xdg-desktop-portal-gtk`, and `zenity` for fallback
+dialogs. On X11 and native Wayland, drag local files and folders from a file
+manager onto a writable volume to copy them. Wayland requires a compositor
+that supports copy actions and a source that offers local file URIs
+(`text/uri-list`). For other sources, open the destination and choose
+**File → Import files…** or **Import folder…**. Dragging an entry within
+the image moves it on both desktops.
+
+For **File → Boot in QEMU…**, install the optional Debian packages
+`qemu-system-x86` and `qemu-system-gui`.
+
+To test the library and CLI without a desktop, run
+`cargo test --locked -p paladin-core --all-targets`. The full workspace
+tests also run headlessly and use simulated GUI input.
+
 ### Release tests with TempleOS fixtures
 
 The oracle tests read the stock 2017-11-20 image and compare file contents with
@@ -842,10 +974,17 @@ archives and their expanded files. Git ignores the default fixture locations.
 
 Set `PALADIN_REQUIRE_ORACLES=1` for a release run. Missing fixtures fail the
 tests in this mode. Ordinary development runs can skip missing fixtures.
+In PowerShell, set the variable for the current session.
 
 ```powershell
 $env:PALADIN_REQUIRE_ORACLES = '1'
 cargo test --locked --workspace --all-targets
+```
+
+In a Linux shell, set it for the test command.
+
+```sh
+PALADIN_REQUIRE_ORACLES=1 cargo test --locked --workspace --all-targets
 ```
 
 To read the RedSea driver's HolyC source directly on the host, run this from
@@ -863,6 +1002,12 @@ emulator is outside your PATH.
 
 ```powershell
 python tools/templeos_roundtrip.py Tos_distro_2017.11.20_19-52.iso --paladinfs ./target/release/paladinfs.exe
+```
+
+On Linux, use the executable without the `.exe` suffix.
+
+```sh
+python3 tools/templeos_roundtrip.py Tos_distro_2017.11.20_19-52.iso --paladinfs ./target/release/paladinfs
 ```
 
 The check boots the stock ISO read-only and attaches a disposable writable IDE
@@ -914,14 +1059,14 @@ an emulator, a HolyC compiler or an operating system.
 
 [Report a bug or suggest a feature](https://github.com/fullread/Paladin/issues/new/choose).
 Include the steps to reproduce a problem and keep private disk images out of
-public reports. See [Contributing](https://github.com/fullread/Paladin/blob/main/CONTRIBUTING.md) for the development workflow
-and [Windows CI](https://github.com/fullread/Paladin/actions/workflows/windows.yml)
-for the latest automated checks.
+public reports. See [Contributing](https://github.com/fullread/Paladin/blob/main/CONTRIBUTING.md) for the development workflow.
+The automated checks run on [Windows](https://github.com/fullread/Paladin/actions/workflows/windows.yml)
+and [Debian](https://github.com/fullread/Paladin/actions/workflows/debian.yml).
 
 ## License and credits
 
 Paladin is dedicated to the public domain under the [Unlicense](LICENSE).
-The Windows ZIP includes third-party license notices in its `licenses` folder.
+The `licenses` folder in each binary distribution contains its third-party notices.
 
 The RedSea filesystem was designed by Terry A. Davis (December 15, 1969 – August 11, 2018) as part of TempleOS. Rest in peace.
 

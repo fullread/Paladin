@@ -1,13 +1,18 @@
-//! Cross-check the two views of a blank disc and native boot-template validation.
+//! Check RedSea and standard data discs and validate native boot templates.
 
+#[path = "support/standard_iso.rs"]
+mod standard_iso;
 #[path = "support/stock_iso.rs"]
 mod stock_iso;
 
 use std::fs::{self, OpenOptions};
 use std::io::Cursor;
+use std::process::Command;
 
 use paladin_core::RedSeaImage;
-use paladin_core::iso::{VOLUME_BYTE_OFFSET, create_bootable_iso, create_data_iso};
+use paladin_core::iso::{
+    VOLUME_BYTE_OFFSET, create_bootable_iso, create_data_iso, create_standard_iso,
+};
 
 const BLOCK: usize = 2048;
 
@@ -104,4 +109,53 @@ fn rejects_a_damaged_catalog_and_a_stale_stock_kernel_pointer() {
         "{err}"
     );
     assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+}
+
+// Keep subprocesses separate from the formatter unit tests. On Unix a child
+// can briefly inherit an image lock before exec, blocking the next replacement.
+#[test]
+fn independent_libarchive_reader_extracts_original_tree_when_available() {
+    let Some(reader) = ["bsdtar", "tar"].into_iter().find(|program| {
+        Command::new(program)
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("libarchive"))
+    }) else {
+        return;
+    };
+    let work = tempfile::tempdir().unwrap();
+    // A libarchive executable may translate filenames through the user's
+    // active codepage. The raw-record test covers exact Unicode spelling.
+    let source = standard_iso::fixture(work.path(), "Archive Notes.txt");
+    create_standard_iso(&source, &source.join("disc.iso")).unwrap();
+    let extracted = work.path().join("extracted");
+    fs::create_dir(&extracted).unwrap();
+    let result = Command::new(reader)
+        .current_dir(work.path())
+        .args(["-xf", "source/disc.iso", "-C", "extracted"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(extracted.join("My Folder/Empty").is_dir());
+    assert_eq!(
+        fs::read(extracted.join("My Folder/Archive Notes.txt")).unwrap(),
+        b"\x00first\xff"
+    );
+    assert_eq!(
+        fs::metadata(extracted.join("My Folder/empty.bin"))
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(fs::read_dir(&extracted).unwrap().count(), 81);
+    for n in 0..80u8 {
+        assert_eq!(
+            fs::read(extracted.join(format!("Archive note {n:02}.txt"))).unwrap(),
+            [n]
+        );
+    }
 }

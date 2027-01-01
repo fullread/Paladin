@@ -481,9 +481,12 @@ pub(super) fn write_folder_iso(
 }
 
 #[cfg(test)]
+#[path = "../../tests/support/standard_iso.rs"]
+mod standard_iso;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     #[test]
     fn replacing_a_source_during_copy_discards_the_standard_iso() {
@@ -531,23 +534,6 @@ mod tests {
         );
     }
 
-    fn fixture(work: &Path, nested_filename: &str) -> PathBuf {
-        let folder = work.join("source");
-        fs::create_dir(&folder).unwrap();
-        fs::create_dir_all(folder.join("My Folder/Empty")).unwrap();
-        fs::write(
-            folder.join("My Folder").join(nested_filename),
-            b"\x00first\xff",
-        )
-        .unwrap();
-        fs::write(folder.join("My Folder/empty.bin"), []).unwrap();
-        // Fill more than one directory block and generate colliding 8.3 aliases.
-        for n in 0..80u8 {
-            fs::write(folder.join(format!("Archive note {n:02}.txt")), [n]).unwrap();
-        }
-        folder
-    }
-
     fn make_image(folder: &Path) {
         let folder = folder.canonicalize().unwrap();
         let image = folder.join("disc.iso");
@@ -564,7 +550,7 @@ mod tests {
     #[test]
     fn both_views_have_complete_directory_and_path_table_records() {
         let work = tempfile::tempdir().unwrap();
-        let source = fixture(work.path(), "Café Notes.txt");
+        let source = standard_iso::fixture(work.path(), "Café Notes.txt");
         make_image(&source);
         let image = fs::read(source.join("disc.iso")).unwrap();
         let sector = BLOCK_SIZE as usize;
@@ -631,53 +617,6 @@ mod tests {
                 pos += 8 + len.next_multiple_of(2);
             }
             assert_eq!(pos, length);
-        }
-    }
-
-    #[test]
-    fn independent_libarchive_reader_extracts_original_tree_when_available() {
-        let Some(reader) = ["bsdtar", "tar"].into_iter().find(|program| {
-            Command::new(program)
-                .arg("--version")
-                .output()
-                .is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains("libarchive"))
-        }) else {
-            return;
-        };
-        let work = tempfile::tempdir().unwrap();
-        // A libarchive executable may translate filenames through the user's
-        // active codepage. The raw-record test covers exact Unicode spelling.
-        let source = fixture(work.path(), "Archive Notes.txt");
-        make_image(&source);
-        let extracted = work.path().join("extracted");
-        fs::create_dir(&extracted).unwrap();
-        let result = Command::new(reader)
-            .current_dir(work.path())
-            .args(["-xf", "source/disc.iso", "-C", "extracted"])
-            .output()
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert!(extracted.join("My Folder/Empty").is_dir());
-        assert_eq!(
-            fs::read(extracted.join("My Folder/Archive Notes.txt")).unwrap(),
-            b"\x00first\xff"
-        );
-        assert_eq!(
-            fs::metadata(extracted.join("My Folder/empty.bin"))
-                .unwrap()
-                .len(),
-            0
-        );
-        assert_eq!(fs::read_dir(&extracted).unwrap().count(), 81);
-        for n in 0..80u8 {
-            assert_eq!(
-                fs::read(extracted.join(format!("Archive note {n:02}.txt"))).unwrap(),
-                [n]
-            );
         }
     }
 

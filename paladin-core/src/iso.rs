@@ -1,7 +1,7 @@
 //! Create editable RedSea discs, bootable TempleOS distribution copies, and host-folder data discs.
 
 mod bootable;
-pub(crate) use bootable::verify_native_boot_if_present;
+pub(crate) use bootable::{NativeBoot, verify_native_boot_if_present};
 mod descriptor;
 mod recipe;
 mod standard;

@@ -13,8 +13,10 @@ body:
     attributes:
       label: Paladin version and operating system
       description: |
-        Use the release number, a commit ID or the output of `.\paladinfs.exe --version`.
-      placeholder: Paladin 1.0.0 on Windows 11 x64
+        Include the release number or commit ID and the operating system.
+        Run `paladinfs --version` on Linux or `.\paladinfs.exe --version` in
+        PowerShell. For Linux desktop issues, include X11 or Wayland.
+      placeholder: Paladin 1.1.0 on Debian 13 amd64, Wayland
     validations:
       required: true
   - type: input

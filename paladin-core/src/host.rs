@@ -64,7 +64,7 @@ pub fn open_image_for_edit(path: &Path) -> io::Result<File> {
 
 /// Open an image for reading while excluding Paladin writers until the handle closes.
 /// Multiple stable readers can share the image. The CLI uses this lock for
-/// `cat`, `extract`, and `verify`.
+/// `cat`, `extract`, `verify`, and the boot checks in `info` and `volumes`.
 ///
 /// # Errors
 /// An active Paladin editor causes [`io::ErrorKind::WouldBlock`]. Other open

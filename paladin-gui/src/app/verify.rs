@@ -5,7 +5,9 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui;
 use paladin_core::RedSeaImage;
-use paladin_core::verify::{SpaceUsage, VerifyReport, space_usage, verify_volume};
+use paladin_core::verify::{
+    BootStatus, SpaceUsage, VerifyReport, boot_status, space_usage, verify_volume,
+};
 
 use crate::state::{MountedVolume, PendingAction};
 
@@ -65,32 +67,56 @@ pub(super) fn size(bytes: u64) -> String {
     format!("{bytes} B")
 }
 
-pub(super) fn space_label(ui: &mut egui::Ui, mv: &mut MountedVolume) {
+pub(crate) struct VolumeStatus {
+    pub(super) space: Result<SpaceUsage, String>,
+    pub(super) boot: Result<BootStatus, String>,
+}
+
+impl VolumeStatus {
+    pub(super) fn read(img: &mut RedSeaImage<File>) -> Self {
+        Self {
+            space: space_usage(img).map_err(|e| e.to_string()),
+            boot: boot_status(img).map_err(|e| e.to_string()),
+        }
+    }
+}
+
+pub(super) fn update_status(ctx: &egui::Context, mv: &mut MountedVolume) {
     let revision = mv.img.revision();
-    if let Some((_, existing)) = &mut mv.space {
+    if let Some((_, existing)) = &mut mv.status {
         existing.poll();
     }
     // Finish the prior read before starting another. Its result is never
     // displayed after a mutation, including a partially failed write.
     if mv
-        .space
+        .status
         .as_ref()
         .is_none_or(|(old, work)| *old != revision && matches!(work, Inspection::Done(_)))
     {
-        mv.space = Some((
+        mv.status = Some((
             revision,
-            Inspection::start(mv, ui.ctx(), |img| {
-                space_usage(img).map_err(|e| e.to_string())
-            }),
+            Inspection::start(mv, ctx, |img| Ok(VolumeStatus::read(img))),
         ));
     }
-    match &mv.space {
-        Some((snapshot, Inspection::Done(Ok(s)))) if *snapshot == revision => {
+}
+
+pub(super) fn current_status(mv: &MountedVolume) -> Option<Result<&VolumeStatus, &String>> {
+    match &mv.status {
+        Some((revision, Inspection::Done(result))) if *revision == mv.img.revision() => {
+            Some(result.as_ref())
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn space_label(ui: &mut egui::Ui, mv: &mut MountedVolume) {
+    match current_status(mv).map(|result| result.and_then(|s| s.space.as_ref())) {
+        Some(Ok(s)) => {
             ui.label(format!("Free {}  ·  Largest run {}", size(s.free_bytes), size(s.largest_free_extent_bytes)))
                 .on_hover_text(format!("{} free bytes. Largest contiguous allocation: {} bytes. Volume capacity: {} bytes.",
                                        s.free_bytes, s.largest_free_extent_bytes, s.capacity_bytes));
         }
-        Some((_, Inspection::Done(Err(err)))) => {
+        Some(Err(err)) => {
             ui.label("Space unavailable").on_hover_text(err);
         }
         _ => {
@@ -98,13 +124,13 @@ pub(super) fn space_label(ui: &mut egui::Ui, mv: &mut MountedVolume) {
         }
     }
     if mv.read_only
-        && matches!(mv.space, Some((_, Inspection::Done(_))))
+        && current_status(mv).is_some()
         && ui
             .small_button("Refresh space")
-            .on_hover_text("Read the allocation bitmap again to include external edits.")
+            .on_hover_text("Recheck free space and boot status after external edits.")
             .clicked()
     {
-        mv.space = None;
+        mv.status = None;
         ui.ctx().request_repaint();
     }
 }
@@ -162,7 +188,7 @@ pub(super) fn show(ctx: &egui::Context, mv: &mut MountedVolume) {
     }
 }
 
-pub(crate) type SpaceInspection = (u64, Inspection<SpaceUsage>);
+pub(crate) type StatusInspection = (u64, Inspection<VolumeStatus>);
 pub(crate) type VerifyInspection = Inspection<VerifyReport>;
 
 #[cfg(test)]
@@ -181,13 +207,9 @@ mod tests {
     fn ready_space(ctx: &egui::Context, volume: &mut MountedVolume) -> SpaceUsage {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let _ = crate::app::test_frame(ctx, egui::RawInput::default(), |ui| {
-                egui::CentralPanel::default().show(ui, |ui| space_label(ui, volume));
-            });
-            if let Some((revision, Inspection::Done(Ok(value)))) = &volume.space
-                && *revision == volume.img.revision()
-            {
-                return *value;
+            update_status(ctx, volume);
+            if let Some(status) = current_status(volume) {
+                return *status.unwrap().space.as_ref().unwrap();
             }
             assert!(Instant::now() < deadline, "space scan did not complete");
             std::thread::yield_now();
@@ -207,6 +229,52 @@ mod tests {
             assert!(Instant::now() < deadline, "verification did not complete");
             std::thread::yield_now();
         }
+    }
+
+    #[test]
+    fn boot_indicator_follows_the_live_kernel_across_an_edit() {
+        let Some(stock) = crate::stock_iso() else {
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let copy = tmp.path().join("copy.img");
+        // Copy only the bytes so a read-only distribution yields a writable fixture.
+        std::io::copy(
+            &mut File::open(stock).unwrap(),
+            &mut File::create(&copy).unwrap(),
+        )
+        .unwrap();
+        let ctx = egui::Context::default();
+        let offset = paladin_core::iso::VOLUME_BYTE_OFFSET;
+        let check = |mv: &mut MountedVolume, expected| {
+            ready_space(&ctx, mv);
+            let output = crate::app::test_frame(&ctx, egui::RawInput::default(), |ui| {
+                crate::app::status::boot(ui, mv, None);
+            });
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == expected)
+                }),
+                "expected {expected}"
+            );
+        };
+        let mut read_only = mount_image_with_mode(copy.clone(), offset, true).unwrap();
+        check(&mut read_only, "Bootable");
+        let mut editor = mount_image(copy, offset).unwrap();
+        check(&mut editor, "Bootable");
+        let dir = editor.img.stat("/0000Boot").unwrap().clus;
+        editor.img.delete_in(dir, b"0000Kernel.BIN.C").unwrap();
+        assert!(current_status(&editor).is_none());
+        check(&mut editor, "Not bootable");
+        drop(editor);
+        let mut app = PaladinApp {
+            state: AppState::Mounted(Box::new(read_only)),
+        };
+        click_control(&mut app, &ctx, "Refresh space");
+        let AppState::Mounted(mv) = &mut app.state else {
+            panic!("expected a mounted image")
+        };
+        check(mv, "Not bootable");
     }
 
     #[test]
@@ -258,6 +326,7 @@ mod tests {
             click_control(&mut app, &ctx, "Refresh space");
             let screen = frame(&mut app, &ctx, vec![]);
             assert!(screen.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Space unavailable")));
+            assert!(screen.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Boot status unknown")));
             drop(writer);
             click_control(&mut app, &ctx, "Refresh space");
             let AppState::Mounted(mv) = &mut app.state else {

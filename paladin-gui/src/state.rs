@@ -35,8 +35,8 @@ pub struct MountedVolume {
     pub img: RedSeaImage<File>,
     /// True when the mounted file was opened with read access only.
     pub(crate) read_only: bool,
-    /// Last bitmap measurement and the mount revision that it reflects.
-    pub(crate) space: Option<crate::app::verify::SpaceInspection>,
+    /// Space and boot checks share a stable reader and a mount revision.
+    pub(crate) status: Option<crate::app::verify::StatusInspection>,
 
     /// Host image path. The status bar displays its filename.
     pub path: PathBuf,
@@ -285,10 +285,11 @@ pub fn unique_live_record(
     Ok(record)
 }
 
-/// One step along a live directory path. The root uses the display name `/`.
+/// One step along a live directory path. Retain the exact name for
+/// revalidation, even when two byte sequences look identical as text.
 #[derive(Clone)]
 pub struct BreadcrumbEntry {
-    pub name: String,
+    pub name: Vec<u8>,
     pub clus: i64,
 }
 
@@ -308,7 +309,7 @@ pub(crate) fn validate_folder_trail(
         let child = &pair[1];
         let entries = source.read_dir(pair[0].clus).map_err(|e| e.to_string())?;
         if !entries.iter().any(|entry| {
-            entry.is_live_child_dir() && entry.clus == child.clus && entry.name_str() == child.name
+            entry.is_live_child_dir() && entry.clus == child.clus && entry.name == child.name
         }) {
             return Err(changed.into());
         }
@@ -412,7 +413,7 @@ pub enum PendingAction {
         error: Option<String>,
     },
 
-    /// Report a failed paste or move, or all outcomes in a host drop with failures.
+    /// Report a failed paste or move, or all outcomes in a host import with failures.
     DropResult {
         /// One display name and result per item, in submission order.
         results: Vec<(String, Result<(), String>)>,

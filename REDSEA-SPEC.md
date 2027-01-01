@@ -1,6 +1,6 @@
 # RedSea Filesystem — Specification
 
-This specification covers the RedSea format in TempleOS 5.03 (2017-11-20) and the reader and writer in Paladin 1.0.
+This specification covers the RedSea format in TempleOS 5.03 (2017-11-20) and the reader and writer in Paladin 1.1.0.
 
 The native layouts and constants come from Terry A. Davis's HolyC kernel headers and RedSea driver, extracted from the TempleOS installer's FAT32 partition. References to Paladin describe the implementation in this workspace.
 
@@ -210,9 +210,9 @@ The kernel also defines `RS_ATTR_LONG_NAME = READ_ONLY | HIDDEN | SYSTEM | VOL_I
 
 **Inspecting a surviving record.** In the GUI, **View → Show deleted** reveals deleted entries in live directories. Selecting one shows its kind, name and name bytes, attributes, recorded cluster, stored size, readable modification time when set, and raw timestamp bytes. Deleted directories appear as leaves. File-content preview and export require a live file. [GUI inspector](paladin-gui/src/panels/preview.rs#L572)
 
-The CLI commands `ls`, `stat`, `find`, and `tree` accept `--include-deleted` and `--deleted-only` with `--json`. Each entry's `name_bytes` array preserves the exact bytes of its name. Only `find` also returns the absolute `path_bytes`. With `stat`, keep the requested path. For `ls`, append each name to the requested directory. For `tree`, start at the requested directory and append each child's `name_bytes` as you descend, separating components with `/` (byte 47). [Entry fields](paladin-core/src/bin/paladinfs.rs#L1221) · [Find results](paladin-core/src/bin/paladinfs.rs#L1266) · [Tree children](paladin-core/src/bin/paladinfs.rs#L1465)
+The CLI commands `ls`, `stat`, `find`, and `tree` accept `--include-deleted` and `--deleted-only` with `--json`. Each entry's `name_bytes` array preserves the exact bytes of its name. Only `find` also returns the absolute `path_bytes`. With `stat`, keep the requested path. For `ls`, append each name to the requested directory. For `tree`, start at the requested directory and append each child's `name_bytes` as you descend, separating components with `/` (byte 47). [Entry fields](paladin-core/src/bin/paladinfs.rs#L1308) · [Find results](paladin-core/src/bin/paladinfs.rs#L1353) · [Tree children](paladin-core/src/bin/paladinfs.rs#L1552)
 
-Several records can share the same path bytes. Passing a deleted result's path to `cat` or `extract` can read a live replacement. To inspect deleted metadata, `paladinfs --image disk.img stat /Notes.HC --deleted-only --json` selects the first deleted record of that name in disk order, even if the path has been reused. The same selection rules apply with `--path-bytes`. [Path lookup](paladin-core/src/fs.rs#L1060) · [CLI content lookup](paladin-core/src/bin/paladinfs.rs#L972) · [Reused-name regression](paladin-core/tests/cli_offsets.rs#L1338)
+Several records can share the same path bytes. Passing a deleted result's path to `cat` or `extract` can read a live replacement. To inspect deleted metadata, `paladinfs --image disk.img stat /Notes.HC --deleted-only --json` selects the first deleted record of that name in disk order, even if the path has been reused. The same selection rules apply with `--path-bytes`. [Path lookup](paladin-core/src/fs.rs#L1060) · [CLI content lookup](paladin-core/src/bin/paladinfs.rs#L976) · [Reused-name regression](paladin-core/tests/cli_offsets.rs#L1452)
 
 ### 6.3 The self-entry and the parent-pointer entry
 
@@ -270,7 +270,7 @@ by 10000 and caps the result at 86399 to keep the last ticks within the
 recorded day. For example, `65 7c e8 e1 5c 3e 0b 00` decodes to
 `2017-06-16 21:10:44`.
 
-Eight zero bytes represent midnight on 0000-01-01 in the calendar. For a directory entry, Paladin treats these bytes as an unset modification time. Its JSON metadata preserves all eight bytes in `datetime` and returns `null` in `datetime_readable`. [CLI timestamp conversion](paladin-core/src/bin/paladinfs.rs#L1216)
+Eight zero bytes represent midnight on 0000-01-01 in the calendar. For a directory entry, Paladin treats these bytes as an unset modification time. Its JSON metadata preserves all eight bytes in `datetime` and returns `null` in `datetime_readable`. [CLI timestamp conversion](paladin-core/src/bin/paladinfs.rs#L1303)
 
 ## 8. Reading a file
 
@@ -593,7 +593,7 @@ If another writer moves the original image aside and a different file occupies t
 
 ## 13. Implementation status
 
-- **Reader.** The oracle suite reads ten named files from the 2017-11-20 TempleOS ISO, including `/Kernel/BlkDev/FileSysRedSea.HC.Z`, and compares their stored bytes with a native FAT32 extraction. The stock ISO contains 651 live regular files and 58 directories including the root, with no reachable tombstones or empty regular files. Tests on constructed images cover deleted entries, reused names, non-ASCII filename bytes and searches that skip deleted directories. [Stock ISO comparison](paladin-core/tests/oracle.rs#L68) · [Reused names](paladin-core/tests/cli_offsets.rs#L1338) · [Raw filename bytes](paladin-core/tests/cli_offsets.rs#L1461) · [Deleted search](paladin-core/tests/cli_offsets.rs#L1641)
+- **Reader.** The oracle suite reads ten named files from the 2017-11-20 TempleOS ISO, including `/Kernel/BlkDev/FileSysRedSea.HC.Z`, and compares their stored bytes with a native FAT32 extraction. The stock ISO contains 651 live regular files and 58 directories including the root, with no reachable tombstones or empty regular files. Tests on constructed images cover deleted entries, reused names, non-ASCII filename bytes and searches that skip deleted directories. [Stock ISO comparison](paladin-core/tests/oracle.rs#L68) · [Reused names](paladin-core/tests/cli_offsets.rs#L1452) · [Raw filename bytes](paladin-core/tests/cli_offsets.rs#L1575) · [Deleted search](paladin-core/tests/cli_offsets.rs#L1755)
 
 - **Writer.** Paladin implements formatting, allocation, directory growth, file and folder creation, rename, move, soft deletion and recursive copy. The following tests check these operations.
   - The [writer tests](paladin-core/src/writer.rs) read back formatted volumes and check directory records, file contents and bitmap updates.
@@ -603,11 +603,11 @@ If another writer moves the original image aside and a different file occupies t
 
 - **Test corpus.** The 2017-11-20 TempleOS ISO is the primary reference image. The `src-terry/` directory contains an independent FAT32 extraction from the TempleOS installer for byte-for-byte comparison. Development runs can skip missing local fixtures. Set `PALADIN_REQUIRE_ORACLES=1` for release checks that require the stock ISO and independent reference files.
 
-- **CLI.** `paladinfs volumes` discovers volumes. `info` reports boot fields, `space` summarizes bitmap usage and `verify` checks integrity. Use `ls`, `stat`, `find` and `tree` to inspect directory entries.
+- **CLI.** `paladinfs volumes` lists each detected volume's byte offset, size and TempleOS boot status. `info` reports the selected volume's boot fields and status. Each object in `volumes --json` and the single object in `info --json` include `boot_status` (`bootable`, `not_bootable` or `unknown`) and a human-readable `boot_detail`. Paladin inspects boot structures without executing the loader. `space` summarizes bitmap usage and `verify` checks integrity. Use `ls`, `stat`, `find` and `tree` to inspect directory entries.
 
   Both `cat` and `extract` accept `--skip-bytes S` to skip the first S bytes and `--max-bytes N` to select up to N remaining bytes. The options count stored bytes by default and expanded bytes with `--decompress`. A skip at or beyond EOF yields an empty result. A short expanded read may leave later archive codes unchecked. The JSON form of `cat` reports the absolute in-image `source_path`, the `byte_count` of the returned contents, and those contents in `contents_base64` using standard padded base64 without line breaks. A successful `extract` creates or replaces the host file with the selected bytes, including a zero-byte file for an empty range. Its `--json` report contains the absolute in-image `source_path`, the supplied host `output_path`, and the number of bytes saved in `bytes_written`.
 
-  In both commands, `source_path` is display text. Invalid UTF-8 sequences appear as U+FFFD. For those paths the JSON also includes `source_path_bytes`, the exact absolute path as an array of byte values. Use that array with `--path-bytes` to select the same name again. [Extract JSON](paladin-core/src/bin/paladinfs.rs#L1003) · [Cat JSON](paladin-core/src/bin/paladinfs.rs#L1044)
+  In both commands, `source_path` is display text. Invalid UTF-8 sequences appear as U+FFFD. For those paths the JSON also includes `source_path_bytes`, the exact absolute path as an array of byte values. Use that array with `--path-bytes` to select the same name again. [Extract JSON](paladin-core/src/bin/paladinfs.rs#L1007) · [Cat JSON](paladin-core/src/bin/paladinfs.rs#L1048)
 
 - **GUI preview.** **Skip bytes** sets the starting offset in a live file's stored or expanded bytes. **Keep bytes** sets the maximum length to display. **Apply** displays up to one MiB beginning at that offset. With both fields blank, the preview opens at byte zero. The two archive views retain their own ranges. Hex addresses are offsets within the selected representation.
 
@@ -625,7 +625,7 @@ If another writer moves the original image aside and a different file occupies t
 
 - **In-image conversion.** With `--image`, `compress PATH` and `decompress PATH` replace a live file using the naming, timestamp and allocation rules in §10.2. Both accept `--skip-bytes S` and `--max-bytes N`. Compression creates an archive of the selected stored bytes. Decompression writes the selected expanded bytes. Conversion discards all unselected content.
 
-  With `--json`, `original_path` and `resulting_path` display absolute paths with U+FFFD for invalid UTF-8 sequences. For each path containing invalid UTF-8, the command also returns its exact bytes in `original_path_bytes` or `resulting_path_bytes`, respectively. `stored_size_before` counts the complete source member's stored bytes and `stored_size_after` counts the replacement's stored bytes, including any archive header and excluding sector padding. [Conversion JSON](paladin-core/src/bin/paladinfs.rs#L1099)
+  With `--json`, `original_path` and `resulting_path` display absolute paths with U+FFFD for invalid UTF-8 sequences. For each path containing invalid UTF-8, the command also returns its exact bytes in `original_path_bytes` or `resulting_path_bytes`, respectively. `stored_size_before` counts the complete source member's stored bytes and `stored_size_after` counts the replacement's stored bytes, including any archive header and excluding sector padding. [Conversion JSON](paladin-core/src/bin/paladinfs.rs#L1103)
 
   The GUI's **Compress** and **Decompress** dialogs apply the same range and replacement rules. Each defaults to the whole file.
 

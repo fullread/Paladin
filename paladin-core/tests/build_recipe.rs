@@ -46,6 +46,83 @@ fn saves_portable_paths_and_rejects_unknown_fields() {
 }
 
 #[test]
+fn nested_inputs_use_forward_slashes_and_move_with_the_recipe() {
+    let work = tempfile::tempdir().unwrap();
+    let base = work.path().join("original");
+    let template = base.join("media").join("TOS_Distro.ISO");
+    let project = base.join("src").join("Example project");
+    fs::create_dir_all(template.parent().unwrap()).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    fs::write(&template, b"source").unwrap();
+    fs::write(project.join("Main.HC"), b"payload").unwrap();
+    let path = base.join("build.json");
+    BootRecipe::new(template, Some(20), project, "/Home/Example".into())
+        .save(&path)
+        .unwrap();
+
+    // Compare the JSON strings directly. Path equality on Windows accepts both separators.
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["template"], "media/TOS_Distro.ISO");
+    assert_eq!(saved["project_folder"], "src/Example project");
+
+    let moved = work.path().join("moved");
+    fs::rename(base, &moved).unwrap();
+    let recipe = BootRecipe::load(&moved.join("build.json")).unwrap();
+    assert_eq!(fs::read(recipe.template).unwrap(), b"source");
+    assert_eq!(
+        fs::read(recipe.project_folder.join("Main.HC")).unwrap(),
+        b"payload"
+    );
+}
+
+#[test]
+fn resaving_backslashes_preserves_the_native_meaning_of_each_path() {
+    let work = tempfile::tempdir().unwrap();
+    let base = work.path();
+    let path = base.join("build.json");
+    // A legacy Windows recipe can also describe literal Unix filenames.
+    fs::write(
+        &path,
+        br#"{"template":"media\\base.iso","project_folder":"src\\app","destination":"/App"}"#,
+    )
+    .unwrap();
+    let template = base.join(r"media\base.iso");
+    let project = base.join(r"src\app");
+    fs::create_dir_all(template.parent().unwrap()).unwrap();
+    fs::create_dir_all(&project).unwrap();
+    fs::write(&template, b"source").unwrap();
+    let recipe = BootRecipe::load(&path).unwrap();
+    recipe.save(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    if cfg!(windows) {
+        assert_eq!(saved["template"], "media/base.iso");
+        assert_eq!(saved["project_folder"], "src/app");
+    } else {
+        assert_eq!(saved["template"], r"media\base.iso");
+        assert_eq!(saved["project_folder"], r"src\app");
+    }
+}
+
+#[test]
+fn external_template_keeps_its_native_absolute_path_and_project_root_uses_dot() {
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let template = work.path().join("template.iso");
+    fs::write(&template, b"source").unwrap();
+    let path = project.join("build.json");
+    BootRecipe::new(template.clone(), None, project, "/App".into())
+        .save(&path)
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        saved["template"],
+        template.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert_eq!(saved["project_folder"], ".");
+}
+
+#[test]
 fn replace_preserves_project_sources_and_rebuilds_a_bootable_output() {
     let Some(native) = stock_iso::path(false) else {
         return;

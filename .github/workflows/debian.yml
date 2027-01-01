@@ -1,0 +1,75 @@
+name: Debian CI
+
+on:
+  push:
+    branches: [main, linux/debian]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Debian 13 (amd64)
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: /home/builder/target
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - name: Install Debian build and test tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates desktop-file-utils git libarchive-tools python3 rustup
+          # Run Cargo unprivileged so read-only file tests exercise permission errors.
+          useradd --create-home builder
+
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: runuser -u builder -- rustup show active-toolchain
+
+      - name: Check formatting
+        run: runuser -u builder -- cargo fmt --all -- --check
+
+      - name: Build the workspace
+        run: runuser -u builder -- cargo build --locked --workspace
+
+      - name: Check archive recognition links
+        run: runuser -u builder -- cargo update-archive-links --check
+
+      - name: Run tests without external TempleOS fixtures
+        run: runuser -u builder -- cargo test --locked --workspace --all-targets
+
+      - name: Run documentation tests
+        run: runuser -u builder -- cargo test --locked --workspace --doc
+
+      - name: Run Clippy
+        run: runuser -u builder -- cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Build documentation
+        run: runuser -u builder -- cargo doc --locked --workspace --no-deps --document-private-items
+
+      - name: Build and check the release executables
+        run: runuser -u builder -- python3 tools/build_linux_release.py
+
+      - name: Check the Linux desktop installation
+        run: |
+          cmp .github/assets/paladin-social.jpg paladin-gui/assets/paladin-social.jpg
+          stage=$(runuser -u builder -- mktemp -d)
+          runuser -u builder -- env DESTDIR="$stage" sh tools/install-linux.sh
+          desktop="$stage/usr/local/share/applications/io.github.fullread.Paladin.desktop"
+          desktop-file-validate "$desktop"
+          icon=$(sed -n 's/^Icon=//p' "$desktop")
+          cmp paladin-gui/assets/paladin-icon.png "$stage/usr/local/share/icons/hicolor/256x256/apps/$icon.png"
+          test -x "$stage/usr/local/bin/paladin"
+          test -x "$stage/usr/local/bin/paladinfs"

@@ -27,8 +27,9 @@ eframe = { version = "0.38", default-features = false, features = [
     "glow",             # OpenGL renderer
     "persistence",      # eframe storage support; the app disables window-geometry persistence
 ] }
-# The splash uses the bundled PNG decoder. Tables require no loader features.
-egui_extras = { version = "0.38", default-features = false, features = ["image"] }
+egui_extras = { version = "0.38", default-features = false }
+# Decode the original GitHub social artwork without re-encoding it.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 egui-phosphor = "0.15"
 
 # Native OS file-open / save-as dialogs.
@@ -39,3 +40,13 @@ tempfile = "3"
 
 [build-dependencies]
 winresource = { version = "0.1.34", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Add the desktop backends to the shared OpenGL configuration only on Linux.
+eframe = { version = "0.38", default-features = false, features = ["x11", "wayland"] }
+# Load Wayland at runtime and supply window controls on client-decorated desktops.
+winit = { version = "0.30", default-features = false, features = ["wayland-dlopen", "wayland-csd-adwaita"] }
+# Native host drags need surface coordinates and local URI lists on Linux.
+wayland-client = { version = "0.31", features = ["system", "dlopen"] }
+percent-encoding = "2"
+x11rb = "0.13"

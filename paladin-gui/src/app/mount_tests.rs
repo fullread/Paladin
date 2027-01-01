@@ -61,6 +61,24 @@ fn open(app: &mut PaladinApp, ctx: &egui::Context) {
     click_label(app, ctx, |text| text == "Open");
 }
 
+fn assert_boot_label(output: &FullOutput, offset: u64, label: &str) -> f32 {
+    let mut labels = output.shapes.iter().filter_map(|shape| match &shape.shape {
+        egui::Shape::Text(text) => Some((text.galley.text(), text.visual_bounding_rect())),
+        _ => None,
+    });
+    let prefix = format!("0x{offset:X} ");
+    let (_, row) = labels
+        .clone()
+        .find(|(text, _)| text.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("missing volume at {offset:#x}"));
+    let (_, indicator) = labels
+        .find(|(text, rect)| {
+            *text == label && rect.left() > row.right() && rect.y_range().contains(row.center().y)
+        })
+        .unwrap_or_else(|| panic!("missing {label} beside volume at {offset:#x}"));
+    indicator.left()
+}
+
 fn append_second_volume(path: &Path) -> u64 {
     let mut file = fs::OpenOptions::new()
         .read(true)
@@ -134,7 +152,7 @@ fn canceling_file_open_preserves_the_current_folder_and_clipboard() {
         };
         assert_eq!(mv.path, original);
         assert_eq!(mv.current_dir_clus, folder);
-        assert_eq!(mv.breadcrumbs.last().unwrap().name, "Project");
+        assert_eq!(mv.breadcrumbs.last().unwrap().name, b"Project");
         assert_eq!(
             lock_during_open
                 .expect("original mount lost its lock")
@@ -161,6 +179,66 @@ fn single_volume_is_preselected_and_opens() {
         open(&mut app, &ctx);
         assert!(matches!(app.state, AppState::Mounted(ref mv) if mv.volume_byte_offset == 0));
     });
+}
+
+#[test]
+fn boot_status_is_unknown_during_an_edit_and_rescan_releases_the_read_lock() {
+    with_test_image(|path| {
+        let editor = paladin_core::open_image_for_edit(path).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = select_image(&ctx, path);
+        wait_for_scan(&mut app, &ctx);
+        assert_boot_label(&frame(&mut app, &ctx, vec![]), 0, "Boot status unknown");
+        assert!(form(&mut app).can_open());
+
+        drop(editor);
+        click_control(&mut app, &ctx, "Rescan");
+        wait_for_scan(&mut app, &ctx);
+        assert_boot_label(&frame(&mut app, &ctx, vec![]), 0, "Not bootable");
+        open(&mut app, &ctx);
+        assert!(matches!(app.state, AppState::Mounted(ref mv) if !mv.read_only));
+    });
+}
+
+#[test]
+fn boot_labels_follow_their_volumes_before_selection_and_after_rescan() {
+    let Some(stock) = crate::stock_iso() else {
+        return;
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("mixed.img");
+    let mut bytes = fs::read(stock).unwrap();
+    // Add a separate data volume in the unused ISO system area.
+    RedSeaFormatter::format(&mut std::io::Cursor::new(&mut bytes[..]), 16, 0, 0).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = select_image(&ctx, &path);
+    let optical = paladin_core::iso::VOLUME_BYTE_OFFSET;
+    for (pass, expected) in ["Bootable", "Not bootable", "Bootable"]
+        .into_iter()
+        .enumerate()
+    {
+        if pass != 0 {
+            // Damage and then restore the stock El Torito catalog checksum.
+            bytes[20 * 2048 + 28] ^= 1;
+            fs::write(&path, &bytes).unwrap();
+            click_control(&mut app, &ctx, "Rescan");
+        }
+        wait_for_scan(&mut app, &ctx);
+        assert_eq!(form(&mut app).choice, OffsetChoice::Unselected);
+        let output = frame(&mut app, &ctx, vec![]);
+        let data_x = assert_boot_label(&output, 0, "Not bootable");
+        let optical_x = assert_boot_label(&output, optical, expected);
+        assert!((data_x - optical_x).abs() < 2.0, "{data_x} vs {optical_x}");
+    }
+
+    click_control(&mut app, &ctx, "Open read-only");
+    click_label(&mut app, &ctx, |text| text == "Bootable");
+    open(&mut app, &ctx);
+    assert!(
+        matches!(app.state, AppState::Mounted(ref mv) if mv.read_only && mv.volume_byte_offset == optical)
+    );
+    assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
 #[test]
@@ -329,7 +407,7 @@ fn changing_images_discards_the_first_scan_and_preserves_a_later_manual_choice()
                 unreachable!()
             };
             assert!(
-                matches!(&form.detection, Detection::Ready(scan) if scan.volumes.len() == 1 && scan.volumes[0].byte_offset == 512)
+                matches!(&form.detection, Detection::Ready(scan) if scan.volumes.len() == 1 && scan.volumes[0].volume.byte_offset == 512)
             );
             assert_eq!(form.selected_offset().unwrap(), 123);
         })

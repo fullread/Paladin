@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use paladin_core::iso::{DEFAULT_CAPACITY_MIB, VOLUME_BYTE_OFFSET};
+use paladin_core::verify::BootStatus;
 use serde_json::{Value, json};
 
 fn cli(dir: &Path, args: &[&str]) -> Output {
@@ -54,7 +55,10 @@ fn creates_redsea_isos_with_default_or_explicit_capacity() {
         );
         assert_eq!(
             json_output(dir, &["--image", name, "volumes", "--json"]),
-            json!([{"offset": VOLUME_BYTE_OFFSET, "size": size_bytes}])
+            json!([{
+                "offset": VOLUME_BYTE_OFFSET, "size": size_bytes,
+                "boot_status": "not_bootable", "boot_detail": BootStatus::NoLoader.detail(),
+            }])
         );
         assert_eq!(
             json_output(dir, &["--image", name, "ls", "--json"]),
@@ -142,7 +146,10 @@ fn resizes_a_bootable_distribution_and_reports_its_volume_capacity() {
     );
     assert_eq!(
         json_output(dir, &["--image", "larger.iso", "volumes", "--json"]),
-        json!([{"offset": VOLUME_BYTE_OFFSET, "size": size_bytes}])
+        json!([{
+            "offset": VOLUME_BYTE_OFFSET, "size": size_bytes,
+            "boot_status": "bootable", "boot_detail": BootStatus::BootableIso.detail(),
+        }])
     );
     let kernel = "/0000Boot/0000Kernel.BIN.C";
     assert_eq!(

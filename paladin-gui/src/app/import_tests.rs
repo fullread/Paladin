@@ -214,7 +214,7 @@ fn raw_import_of_a_damaged_archive_keeps_its_stored_bytes_inspectable() {
     });
 }
 
-/// Feed an ordinary host file through the import path used by both GUI actions.
+/// Feed an ordinary host file through the shared GUI import path.
 pub(super) fn import_bytes(mv: &mut MountedVolume, name: &[u8], bytes: &[u8], compress: bool) {
     let host = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(host.path(), bytes).unwrap();
@@ -265,5 +265,163 @@ fn host_import_refuses_oversized_sources_in_the_dialog_and_drop_before_growth_co
         );
         assert_eq!(std::fs::read(&mv.path).unwrap(), before);
         assert_eq!(mv.current_dir_clus, dst);
+    });
+}
+
+#[test]
+fn picked_files_follow_a_relocated_folder_and_continue_after_a_name_conflict() {
+    with_volume(|mv| {
+        let old = open_full_destination(mv);
+        let host = tempfile::tempdir().unwrap();
+        let paths = ["First", "a", "Last.Z"].map(|name| host.path().join(name));
+        for (path, bytes) in paths
+            .iter()
+            .zip([&b"one"[..], b"replacement", b"\xff\0\x03"])
+        {
+            std::fs::write(path, bytes).unwrap();
+        }
+        super::import_host_paths(mv, mv.current_dir_clus, &paths);
+        let Some(crate::state::PendingAction::DropResult { results }) = mv.pending.take() else {
+            panic!("expected a transfer summary");
+        };
+        assert!(
+            matches!(results.as_slice(), [(_, Ok(())), (name, Err(_)), (_, Ok(()))] if name == "a")
+        );
+        assert_ne!(mv.current_dir_clus, old);
+        assert_eq!(mv.current_dir_clus, mv.img.stat("/dst").unwrap().clus);
+        assert_eq!(mv.img.open("/dst/First").unwrap(), b"one");
+        assert_eq!(mv.img.open("/dst/a").unwrap(), b"existing");
+        assert_eq!(mv.img.open("/dst/Last.Z").unwrap(), b"\xff\0\x03");
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn picked_and_dropped_files_round_trip_distinct_non_utf8_names() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let host = tempfile::tempdir().unwrap();
+    let names = [b"X\xfe.TXT", b"X\xff.TXT"];
+    let paths = names.map(|name| host.path().join(OsStr::from_bytes(name)));
+    for (path, name) in paths.iter().zip(names) {
+        std::fs::write(path, [name[1]]).unwrap();
+    }
+
+    for dropped in [false, true] {
+        with_volume(|mv| {
+            if dropped {
+                let input = RawInput {
+                    dropped_files: paths.iter().cloned().map(host_drop).collect(),
+                    ..Default::default()
+                };
+                let ctx = egui::Context::default();
+                let _ = super::test_frame(&ctx, input, |ui| process_dropped_files(ui.ctx(), mv));
+            } else {
+                super::import_host_paths(mv, mv.current_dir_clus, &paths);
+            }
+            assert!(mv.pending.is_none());
+            let output = host.path().join(if dropped { "drop" } else { "picker" });
+            paladin_core::transfer::export_folder(&mut mv.img, "/", &output).unwrap();
+            for name in names {
+                let entry = mv.img.stat_bytes(name).unwrap();
+                assert_eq!(entry.name, name);
+                assert_eq!(
+                    std::fs::read(output.join(OsStr::from_bytes(name))).unwrap(),
+                    [name[1]]
+                );
+            }
+
+            // A real collision must identify the conflicting names separately.
+            super::import_host_paths(mv, mv.current_dir_clus, &paths);
+            let Some(crate::state::PendingAction::DropResult { results }) = mv.pending.take()
+            else {
+                panic!("expected duplicate names");
+            };
+            assert!(matches!(results.as_slice(), [(a, Err(_)), (b, Err(_))]
+                if a == r"X\xFE.TXT" && b == r"X\xFF.TXT"));
+        });
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn add_file_preserves_raw_default_names_and_accepts_an_explicit_override() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    with_mounted_volume(|mv| {
+        let host = tempfile::tempdir().unwrap();
+        let source = host.path().join(OsStr::from_bytes(b"X\xff.HC"));
+        std::fs::write(&source, b"source").unwrap();
+        let ctx = egui::Context::default();
+        let mut app = super::PaladinApp {
+            state: AppState::Mounted(Box::new(mv)),
+        };
+        for (override_name, compress, stored) in [
+            ("", false, b"X\xff.HC".as_slice()),
+            ("", true, b"X\xff.HC.Z"),
+            ("New.HC", false, b"New.HC"),
+        ] {
+            let AppState::Mounted(mv) = &mut app.state else {
+                panic!("volume closed")
+            };
+            mv.pending = Some(crate::state::PendingAction::NewFile {
+                host_path: Some(source.clone()),
+                host_size: Some(6),
+                name: override_name.into(),
+                compress,
+                error: None,
+            });
+            super::dialog_tests::click_control(&mut app, &ctx, "Create");
+            let AppState::Mounted(mv) = &mut app.state else {
+                panic!("volume closed")
+            };
+            assert!(mv.pending.is_none());
+            let entry = mv.img.stat_bytes(stored).unwrap();
+            let mut bytes = mv.img.read_file(&entry).unwrap();
+            if compress {
+                bytes = paladin_core::compression::decompress(&bytes).unwrap();
+            }
+            assert_eq!(bytes, b"source");
+        }
+    });
+}
+
+#[test]
+fn escaped_labels_in_tree_and_listing_keep_raw_file_targets() {
+    use super::clipboard_tests::{click, frame};
+    use super::drag_ui_tests::entry_position;
+    use super::{MenuAction, apply_menu_action};
+
+    with_mounted_volume(|mut mv| {
+        mv.img.add_file(b"X\xfe.TXT", b"one").unwrap();
+        mv.img.add_file(b"X\xff.TXT", b"two").unwrap();
+        let mut app = super::PaladinApp {
+            state: AppState::Mounted(Box::new(mv)),
+        };
+        let ctx = egui::Context::default();
+        frame(&mut app, &ctx, vec![]);
+        for (label, raw, listing) in [
+            (r"X\xFE.TXT", b"X\xfe.TXT", true),
+            (r"X\xFF.TXT", b"X\xff.TXT", false),
+        ] {
+            let output = frame(&mut app, &ctx, vec![]);
+            let tree = entry_position(&output, label, false);
+            let row = entry_position(&output, label, true);
+            assert!(tree.x < row.x);
+            click(
+                &mut app,
+                &ctx,
+                if listing { row } else { tree },
+                egui::PointerButton::Primary,
+            );
+            apply_menu_action(&mut app.state, MenuAction::Copy);
+            let AppState::Mounted(mv) = &mut app.state else {
+                panic!("volume closed")
+            };
+            assert_eq!(mv.selected_target().unwrap().entry.name, raw);
+            assert_eq!(mv.clipboard.as_ref().unwrap().source.name, raw);
+        }
     });
 }

@@ -53,7 +53,7 @@ fn start(
             .filter(|t| t.entry.is_live_child_dir())
             .ok_or("Select a live image folder to compare.")?;
         for parent in mv.breadcrumbs.iter().skip(1) {
-            image_folder.push_str(&parent.name);
+            image_folder.push_str(&display_path(&parent.name));
             image_folder.push('/');
         }
         image_folder.push_str(&display_path(&target.entry.name));
@@ -223,7 +223,7 @@ fn show_report(ui: &mut egui::Ui, rows: &[Difference]) {
 }
 
 // Preserve Unicode names and distinguish raw filename bytes that share a lossy rendering.
-fn display_path(path: &[u8]) -> String {
+pub(crate) fn display_path(path: &[u8]) -> String {
     let mut name = String::new();
     for chunk in path.utf8_chunks() {
         for ch in chunk.valid().chars() {

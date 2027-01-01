@@ -32,6 +32,21 @@ fn bad(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
+fn saved_input(input: &Path, parent: &Path) -> PathBuf {
+    let Ok(relative) = input.strip_prefix(parent) else {
+        return input.to_path_buf();
+    };
+    if relative.as_os_str().is_empty() {
+        return PathBuf::from(".");
+    }
+    // Windows accepts either separator. On Unix a backslash is part of the name.
+    #[cfg(windows)]
+    if let Some(path) = relative.to_str() {
+        return PathBuf::from(path.replace('\\', "/"));
+    }
+    relative.to_path_buf()
+}
+
 impl BootRecipe {
     /// Define a build using host paths relative to the current working directory or absolute paths.
     #[must_use]
@@ -110,7 +125,8 @@ impl BootRecipe {
     }
 
     /// Atomically save the current settings as JSON. Paths beneath the recipe's folder
-    /// are saved relative to it so those files can be moved together.
+    /// are saved relative to it with forward slash separators so the files
+    /// can move together between Windows and Linux.
     ///
     /// # Errors
     /// Returns an error for invalid settings, missing inputs or an unwritable destination.
@@ -126,18 +142,11 @@ impl BootRecipe {
         if !template.is_file() || !folder.is_dir() {
             return Err(bad("choose a source ISO file and a project directory").into());
         }
-        let mut portable = self.clone();
-        template
-            .strip_prefix(&parent)
-            .unwrap_or(&template)
-            .clone_into(&mut portable.template);
-        folder
-            .strip_prefix(&parent)
-            .unwrap_or(&folder)
-            .clone_into(&mut portable.project_folder);
-        if portable.project_folder.as_os_str().is_empty() {
-            portable.project_folder = PathBuf::from(".");
-        }
+        let portable = Self {
+            template: saved_input(&template, &parent),
+            project_folder: saved_input(&folder, &parent),
+            ..self.clone()
+        };
         publish_image(path, true, |file, _, existing| {
             if let Some(original) = existing {
                 self.check_mounted_image(original)?;

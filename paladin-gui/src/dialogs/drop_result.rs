@@ -1,6 +1,6 @@
-//! Report errors from a host drop, a move or a paste.
+//! Report errors from a host import, a move or a paste.
 //!
-//! For a batch with failures, show each item's outcome in drop order.
+//! For a batch with failures, show each item's outcome in submission order.
 //! Successful batches require no dialog because the listing refreshes on the next frame.
 
 use eframe::egui;

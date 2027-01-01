@@ -2,6 +2,8 @@
 /dist/
 /Paladin-*.zip
 /Paladin-*.zip.sha256
+/Paladin-*.tar.gz
+/Paladin-*.tar.gz.sha256
 
 # Cargo outputs and local reports
 target/

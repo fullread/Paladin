@@ -461,6 +461,48 @@ fn assert_read_only_expanded_preview(
 }
 
 #[test]
+fn read_only_preview_export_rejects_same_cluster_rename_of_non_utf8_ancestor() {
+    with_test_image(|path| {
+        let mut writer = super::mount_image(path.to_owned(), 0).unwrap();
+        let parent = writer.img.mkdir(b"X\xFE").unwrap();
+        let docs = writer.img.mkdir_in(parent, b"Docs").unwrap();
+        writer
+            .img
+            .add_file_in(docs, b"Readme", b"contents")
+            .unwrap();
+        drop(writer);
+
+        let ctx = egui::Context::default();
+        let mut app = open_read_only(path, 0, &ctx);
+        click_listing(&mut app, &ctx, &super::compare::display_path(b"X\xFE"), 1);
+        click_listing(&mut app, &ctx, "Docs", 1);
+        let ctx = egui::Context::default();
+        click_listing(&mut app, &ctx, "Readme", 2);
+        click_control(&mut app, &ctx, "Save as…");
+
+        let host = tempfile::tempdir().unwrap();
+        let destination = host.path().join("Readme");
+        let mv = mounted(&mut app);
+        confirm_save(mv, |_| {
+            // Both names decode to the same lossy UTF-8 string.
+            let mut writer = super::mount_image(path.to_owned(), 0).unwrap();
+            writer.img.rename_place(b"X\xFE", b"X\xFF").unwrap();
+            assert_eq!(writer.img.stat_bytes(b"/X\xFF").unwrap().clus, parent);
+            Some(destination.clone())
+        });
+        let Some(PendingAction::SavePreview {
+            error: Some(reason),
+            ..
+        }) = &mv.pending
+        else {
+            panic!("expected the stale folder to block export")
+        };
+        assert!(reason.contains("folder changed"), "{reason}");
+        assert!(!destination.exists());
+    });
+}
+
+#[test]
 fn read_only_mode_releases_the_writer_lock_and_blocks_edit_commands_and_drops() {
     with_test_image(|path| {
         let mut volume = super::mount_image(path.to_owned(), 0).unwrap();
@@ -491,6 +533,8 @@ fn read_only_mode_releases_the_writer_lock_and_blocks_edit_commands_and_drops() 
             MenuAction::Rename,
             MenuAction::NewFolder,
             MenuAction::NewFile,
+            MenuAction::ImportFiles,
+            MenuAction::ImportFolder,
             MenuAction::Compress,
         ] {
             apply_menu_action(&mut app.state, action);
@@ -580,9 +624,9 @@ fn edit_a_copy_preserves_the_container_volume_and_open_folder() {
                 assert_eq!(
                     mv.breadcrumbs
                         .iter()
-                        .map(|c| c.name.as_str())
+                        .map(|c| c.name.as_slice())
                         .collect::<Vec<_>>(),
-                    ["/", "Home", "Project"]
+                    [b"/".as_slice(), b"Home", b"Project"]
                 );
                 assert_eq!(
                     paladin_core::open_image_for_edit(dest).unwrap_err().kind(),

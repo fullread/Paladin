@@ -111,6 +111,28 @@ fn an_unsafe_name_cannot_escape_the_host_destination_or_leave_a_partial_export()
     assert_eq!(fs::read_dir(host.path()).unwrap().count(), 0);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_exports_case_distinct_files_with_original_names_and_contents() {
+    let host = tempfile::tempdir().unwrap();
+    let dest = host.path().join("output");
+    let mut disk = volume(32);
+    let mut image = RedSeaImage::mount(&mut disk, 0).unwrap();
+    image.add_file(b"Hello", b"mixed case\0").unwrap();
+    image.add_file(b"HELLO", b"UPPERCASE\xff").unwrap();
+
+    export_folder(&mut image, "/", &dest).unwrap();
+
+    let mut names: Vec<_> = fs::read_dir(&dest)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["HELLO", "Hello"]);
+    assert_eq!(fs::read(dest.join("Hello")).unwrap(), b"mixed case\0");
+    assert_eq!(fs::read(dest.join("HELLO")).unwrap(), b"UPPERCASE\xff");
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_detects_case_collisions_and_device_names_before_publication() {

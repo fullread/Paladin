@@ -302,16 +302,16 @@ fn open_find_result(
         mv.img = fresh
             .reopen_for_inspection(&mv.path)
             .map_err(|e| e.to_string())?;
-        mv.space = None;
+        mv.status = None;
     }
     mv.current_dir_clus = parent;
     mv.breadcrumbs = vec![BreadcrumbEntry {
-        name: "/".to_owned(),
+        name: b"/".to_vec(),
         clus: root,
     }];
     mv.breadcrumbs
         .extend(folders.into_iter().map(|folder| BreadcrumbEntry {
-            name: folder.name_str().into_owned(),
+            name: folder.name,
             clus: folder.clus,
         }));
     mv.select_live(slot, entry);

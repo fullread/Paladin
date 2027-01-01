@@ -153,9 +153,9 @@ fn ctrl_f_scopes_filename_patterns_and_opens_a_compressed_result_in_its_parent()
         assert_eq!(
             mv.breadcrumbs
                 .iter()
-                .map(|crumb| crumb.name.as_str())
+                .map(|crumb| crumb.name.as_slice())
                 .collect::<Vec<_>>(),
-            ["/", "Docs", "Source"]
+            [b"/".as_slice(), b"Docs", b"Source"]
         );
         let selected = mv.selected_target().unwrap().entry;
         assert_eq!(selected.name, b"Book.HC.Z");
@@ -191,7 +191,7 @@ fn opening_a_directory_result_selects_it_in_its_parent_and_clears_the_previous_p
 
         let mv = mounted(&mut app);
         assert_eq!(mv.current_dir_clus, docs);
-        assert_eq!(mv.breadcrumbs.last().unwrap().name, "Docs");
+        assert_eq!(mv.breadcrumbs.last().unwrap().name, b"Docs");
         let selected = mv.selected_target().unwrap().entry;
         assert_eq!(selected.name, b"References");
         assert!(selected.attr.is_dir());

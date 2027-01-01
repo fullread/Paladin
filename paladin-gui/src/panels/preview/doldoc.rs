@@ -456,7 +456,7 @@ pub(super) fn open_link(mv: &mut MountedVolume, link: &LocalLink) -> Result<(), 
                 .find(|(_, e)| e.name == name && e.attr.is_dir())
                 .ok_or_else(missing)?;
             trail.push(BreadcrumbEntry {
-                name: entry.name_str().into_owned(),
+                name: entry.name.clone(),
                 clus: entry.clus,
             });
         } else {

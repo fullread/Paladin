@@ -1,11 +1,14 @@
-PALADIN 1.0.0  |  WINDOWS x64
+PALADIN 1.1.0  |  WINDOWS x64
 RedSea filesystem browser and command-line tools
 
-If you have the source code, see "Building and testing" in README.md or
-download the Windows x64 ZIP from the release page below. The page also
-lists the SHA-256 checksums for the Windows and source ZIPs.
+For the Windows build, choose Paladin-1.1.0-windows-x64.zip and its
+matching .sha256 file under v1.1.0 on the releases page.
 
-https://github.com/fullread/Paladin/releases/tag/v1.0.0
+https://github.com/fullread/Paladin/releases
+
+If you have the source code, see "Building and testing" in README.md.
+For the Debian 13 amd64 desktop, see START-HERE-LINUX.txt in the source
+tree or the guide in the Linux archive.
 
 Extract the entire ZIP to a folder. You can run both programs from that
 folder without installing Rust. The desktop app uses Windows OpenGL.

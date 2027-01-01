@@ -1,7 +1,7 @@
 //! Paladin is a desktop file manager for RedSea volumes.
 //!
-//! Windows is the verified GUI platform for Paladin 1.0. See the workspace
-//! README for the status of other platforms, workflows and image formats.
+//! The desktop targets are Windows x64 and Debian 13 amd64 with X11 or
+//! Wayland. See the workspace README for setup and supported image formats.
 //!
 //! This entry point configures eframe's native window and starts [`PaladinApp`].
 
@@ -11,6 +11,8 @@
 mod app;
 mod byte_range;
 mod dialogs;
+#[cfg(target_os = "linux")]
+mod linux_drop;
 mod panels;
 mod state;
 
@@ -20,25 +22,19 @@ use eframe::egui;
 const DEFAULT_WINDOW: egui::Vec2 = egui::vec2(1280.0, 800.0);
 const MIN_WINDOW: egui::Vec2 = egui::vec2(760.0, 460.0);
 
-// Older sessions can restore a small window even when saving window geometry
-// is disabled. Size it once, when the monitor dimensions in points are known.
-fn size_startup_window(ctx: &egui::Context) {
-    let Some(monitor) = ctx.input(|i| {
-        let viewport = i.viewport();
-        if viewport.maximized == Some(true) || viewport.fullscreen == Some(true) {
-            return None;
-        }
-        viewport.monitor_size
-    }) else {
-        return;
-    };
-    // Leave space for window borders, the title bar and the taskbar.
-    let size = (monitor - egui::vec2(48.0, 112.0)).clamp(MIN_WINDOW, DEFAULT_WINDOW);
-    if (ctx.content_rect().size() - size).length() > 1.0 {
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
-        let origin = (monitor - size).max(egui::Vec2::ZERO) * 0.5;
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(origin.to_pos2()));
-    }
+// Wayland compositors look up the shield using the installed desktop entry.
+#[cfg(target_os = "linux")]
+const APP_ID: &str = "io.github.fullread.Paladin";
+
+#[cfg(target_os = "linux")]
+fn linux_viewport(viewport: egui::ViewportBuilder, wayland: bool) -> egui::ViewportBuilder {
+    // Before mapping, eframe sees Wayland's integer output scale (e.g. 2 for
+    // 105%). A window placed at that smaller size can grow off screen because
+    // only the compositor can position it. Let winit apply the compositor's
+    // bounds, then fit the splash using the actual scale. Keep X11's clamp.
+    viewport
+        .with_app_id(APP_ID)
+        .with_clamp_size_to_monitor_size(!wayland)
 }
 
 #[cfg(test)]
@@ -62,12 +58,20 @@ fn stock_iso() -> Option<std::path::PathBuf> {
 fn main() -> eframe::Result<()> {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/paladin-icon.png"))
         .map_err(|error| eframe::Error::AppCreation(Box::new(error)))?;
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Paladin")
+        .with_icon(icon)
+        .with_inner_size(DEFAULT_WINDOW)
+        .with_min_inner_size(MIN_WINDOW);
+    #[cfg(target_os = "linux")]
+    let viewport = linux_viewport(
+        viewport,
+        ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|s| !s.is_empty())),
+    );
     let native_options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Paladin")
-            .with_icon(icon)
-            .with_inner_size(DEFAULT_WINDOW)
-            .with_min_inner_size(MIN_WINDOW),
+        viewport,
         persist_window: false,
         centered: true,
         ..Default::default()
@@ -75,6 +79,11 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Paladin",
         native_options,
-        Box::new(|cc| Ok(Box::new(PaladinApp::new(cc)))),
+        Box::new(|cc| {
+            let app = PaladinApp::new(cc);
+            #[cfg(target_os = "linux")]
+            let app = linux_drop::Desktop::new(app, cc);
+            Ok(Box::new(app))
+        }),
     )
 }

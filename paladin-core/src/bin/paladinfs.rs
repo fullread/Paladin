@@ -20,8 +20,8 @@
 //!   verify [--json]   Check live allocations, directory links and boot records.
 //!   compress <path> [--skip-bytes N] [--max-bytes N] [--json]   Replace a file with an archive of the selected stored bytes.
 //!   decompress <path> [--skip-bytes N] [--max-bytes N] [--json] Replace an archive with the selected expanded bytes.
-//!   volumes [--json] List all detected volume offsets and sizes in bytes.
-//!   info [--json]    Print the selected volume's boot sector fields.
+//!   volumes [--json] List each detected volume's byte offset, size and boot status.
+//!   info [--json]    Print the selected volume's boot sector fields and bootability.
 //!   stat <path> [--include-deleted] [--deleted-only] [--json]  Show one file or directory entry's metadata.
 //!   find <pattern> [--under PATH] [--min-depth N] [--max-depth N]
 //!                  [--min-size BYTES] [--max-size BYTES] [--has-attr FLAGS] [--lacks-attr FLAGS]
@@ -59,6 +59,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::write::EncoderWriter;
 use paladin_core::attr::raw;
 use paladin_core::compression;
+use paladin_core::verify::{BootStatus, boot_status};
 use paladin_core::{
     BootSector, CDateTime, DirEntry, EntryVisibility, FileConversion, RedSeaImage, SECTOR_SIZE,
     detect_volumes,
@@ -143,10 +144,11 @@ COMMANDS:
                                Both print the resulting absolute in-image path by default.
                                --json writes original_path, resulting_path, stored_size_before
                                and stored_size_after. Sizes count file bytes including any .Z header.
-    volumes [--json]           List the start and size of every detected volume in bytes.
-                               --json writes an array of objects with numeric offset and size fields.
-    info [--json]              Print boot sector fields for the selected volume.
-                               --json writes one object with sector fields, size_bytes and a hexadecimal unique_id.
+    volumes [--json]           List the byte offset, size and TempleOS boot status of each volume.
+                               --json writes an array with offset, size, boot_status and boot_detail.
+    info [--json]              Show the selected volume's boot sector fields and TempleOS boot status.
+                               --json includes size_bytes, hexadecimal unique_id, boot_status
+                               (bootable, not_bootable or unknown) and a boot_detail explanation.
     stat PATH [--include-deleted] [--deleted-only] [--json]
                                Show metadata for one file or directory (use / for the root).
                                --include-deleted uses the first deleted record in disk order if no live entry matches.
@@ -758,18 +760,21 @@ fn run(args: &[OsString]) -> CliResult {
         }
         _ => None,
     };
-    let mut file = if cmd == "verify" {
+    if cmd == "info" {
+        return cmd_info(image_path, offset, json);
+    }
+    if cmd == "volumes" {
+        if offset.is_some() {
+            return Err("volumes scans the whole image. Omit --offset.".into());
+        }
+        return cmd_volumes(image_path, json);
+    }
+    let file = if cmd == "verify" {
         paladin_core::open_image_for_stable_read(image_path)
             .map_err(|e| format!("open {} for verification: {e}", image_path.display()))?
     } else {
         File::open(image_path).map_err(|e| format!("open {}: {e}", image_path.display()))?
     };
-    if cmd == "volumes" {
-        if offset.is_some() {
-            return Err("volumes scans the whole image. Omit --offset.".into());
-        }
-        return cmd_volumes(&mut file, json);
-    }
     let mut img = mount_image(file, offset)?;
 
     if let Some(options) = find_options {
@@ -786,7 +791,6 @@ fn run(args: &[OsString]) -> CliResult {
         };
     }
     match cmd {
-        "info" => cmd_info(img.boot(), json),
         "space" => {
             let space = paladin_core::verify::space_usage(&mut img)?;
             if json {
@@ -1115,26 +1119,85 @@ fn cmd_convert(
     Ok(())
 }
 
-fn cmd_volumes(file: &mut File, json: bool) -> CliResult {
-    let volumes = detect_volumes(file).map_err(|e| format!("volume scan failed: {e}"))?;
+// Keep the scan and boot checks on the same handle. Ordinary readers can
+// still report geometry during an edit, but cannot verify boot references.
+fn open_for_boot_check(path: &Path) -> Result<(File, Option<String>), Box<dyn Error>> {
+    match paladin_core::open_image_for_stable_read(path) {
+        Ok(file) => Ok((file, None)),
+        Err(error) => {
+            let file = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
+            Ok((file, Some(error.to_string())))
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct BootReport {
+    boot_status: &'static str,
+    boot_detail: String,
+    #[serde(skip)]
+    label: &'static str,
+}
+
+fn boot_report(
+    lock_error: Option<&str>,
+    inspect: impl FnOnce() -> paladin_core::Result<BootStatus>,
+) -> BootReport {
+    let inspection = match lock_error {
+        Some(error) => Err(error.to_owned()),
+        None => inspect().map_err(|error| error.to_string()),
+    };
+    let (boot_status, label) = match &inspection {
+        Ok(BootStatus::BootableIso | BootStatus::BootablePartition) => ("bootable", "Bootable"),
+        Ok(BootStatus::NoLoader | BootStatus::Invalid(_)) => ("not_bootable", "Not bootable"),
+        Ok(BootStatus::Unrecognized) | Err(_) => ("unknown", "Unknown"),
+    };
+    BootReport {
+        boot_status,
+        boot_detail: inspection.map_or_else(|error| error, |status| status.detail().to_owned()),
+        label,
+    }
+}
+
+#[derive(Serialize)]
+struct VolumeRow {
+    offset: u64,
+    size: i128,
+    #[serde(flatten)]
+    boot: BootReport,
+}
+
+fn cmd_volumes(path: &Path, json: bool) -> CliResult {
+    let (mut file, lock_error) = open_for_boot_check(path)?;
+    let volumes = detect_volumes(&mut file).map_err(|e| format!("volume scan failed: {e}"))?;
     let rows = volumes.into_iter().map(|volume| {
-        let size = i128::from(volume.boot.sects) * SECTOR_SIZE as i128;
-        (volume.byte_offset, size)
+        let offset = volume.byte_offset;
+        let boot = boot_report(lock_error.as_deref(), || {
+            let mut image = RedSeaImage::mount(&mut file, offset)?;
+            boot_status(&mut image)
+        });
+        VolumeRow {
+            offset,
+            size: i128::from(volume.boot.sects) * SECTOR_SIZE as i128,
+            boot,
+        }
     });
     let mut out = std::io::stdout().lock();
     if json {
-        write!(out, "[")?;
-        for (i, (offset, size)) in rows.enumerate() {
-            if i > 0 {
-                write!(out, ",")?;
-            }
-            write!(out, r#"{{"offset":{offset},"size":{size}}}"#)?;
-        }
-        writeln!(out, "]")?;
+        serde_json::Serializer::new(&mut out).collect_seq(rows)?;
+        writeln!(out)?;
     } else {
-        writeln!(out, "{:<18}  SIZE (bytes)", "OFFSET (bytes)")?;
-        for (offset, size) in rows {
-            writeln!(out, "{offset:<#18X}  {size}")?;
+        writeln!(
+            out,
+            "{:<18}  {:<20}  BOOT STATUS",
+            "OFFSET (bytes)", "SIZE (bytes)"
+        )?;
+        for row in rows {
+            writeln!(
+                out,
+                "{:<#18X}  {:<20}  {}",
+                row.offset, row.size, row.boot.label
+            )?;
         }
     }
     Ok(())
@@ -1162,7 +1225,25 @@ fn detect_offset(file: &mut File) -> Result<u64, Box<dyn Error>> {
     }
 }
 
-fn cmd_info(boot: &BootSector, json: bool) -> CliResult {
+#[derive(Serialize)]
+struct VolumeInfo {
+    drv_offset: i64,
+    sects: i64,
+    size_bytes: i128,
+    root_clus: i64,
+    bitmap_sects: i64,
+    data_area: i64,
+    volume_end: i64,
+    unique_id: String,
+    #[serde(flatten)]
+    boot: BootReport,
+}
+
+fn cmd_info(path: &Path, offset: Option<u64>, json: bool) -> CliResult {
+    let (file, lock_error) = open_for_boot_check(path)?;
+    let mut image = mount_image(file, offset)?;
+    let report = boot_report(lock_error.as_deref(), || boot_status(&mut image));
+    let boot = image.boot();
     let BootSector {
         drv_offset,
         sects,
@@ -1174,16 +1255,20 @@ fn cmd_info(boot: &BootSector, json: bool) -> CliResult {
     let volume_end = boot.volume_end();
     let size_bytes = i128::from(sects) * SECTOR_SIZE as i128;
     let unique_id = u64::from_ne_bytes(unique_id.to_ne_bytes());
-    let mut out = std::io::stdout().lock();
-
     if json {
-        writeln!(
-            out,
-            "{{\"drv_offset\":{drv_offset},\"sects\":{sects},\"size_bytes\":{size_bytes},\
-             \"root_clus\":{root_clus},\"bitmap_sects\":{bitmap_sects},\
-             \"data_area\":{data_area},\"volume_end\":{volume_end},\"unique_id\":\"{unique_id:#018x}\"}}"
-        )?;
+        write_json_report(&VolumeInfo {
+            drv_offset,
+            sects,
+            size_bytes,
+            root_clus,
+            bitmap_sects,
+            data_area,
+            volume_end,
+            unique_id: format!("{unique_id:#018x}"),
+            boot: report,
+        })?;
     } else {
+        let mut out = std::io::stdout().lock();
         writeln!(out, "drv_offset    = {drv_offset}")?;
         match i64::try_from(size_bytes) {
             Ok(bytes) => writeln!(out, "sects         = {sects}  ({bytes} bytes)")?,
@@ -1194,6 +1279,8 @@ fn cmd_info(boot: &BootSector, json: bool) -> CliResult {
         writeln!(out, "data_area     = {data_area}")?;
         writeln!(out, "volume_end    = {volume_end}")?;
         writeln!(out, "unique_id     = {unique_id:#018x}")?;
+        writeln!(out, "boot_status   = {}", report.label)?;
+        writeln!(out, "boot_detail   = {}", report.boot_detail)?;
     }
     Ok(())
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Paladin
+GenericName=RedSea Filesystem Browser
+Comment=Browse and edit TempleOS RedSea disk images
+Exec=paladin
+Icon=io.github.fullread.Paladin
+Terminal=false
+Categories=Utility;FileTools;
+StartupWMClass=io.github.fullread.Paladin

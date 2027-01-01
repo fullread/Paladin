@@ -63,7 +63,13 @@ def build_disk(cli, template, work):
     # The generated ISO is attached as an IDE disk. Give TempleOS a primary
     # partition pointing at its embedded RedSea volume in the ISO system area.
     volumes = json.loads(run_cli(cli, "--image", disk, "volumes", "--json"))
-    if volumes != [{"offset": 88 * 512, "size": 32 * 1024 * 1024}]:
+    if (
+        not isinstance(volumes, list)
+        or len(volumes) != 1
+        or not isinstance(volumes[0], dict)
+        or volumes[0].get("offset") != 88 * 512
+        or volumes[0].get("size") != 32 * 1024 * 1024
+    ):
         raise RuntimeError(f"unexpected generated volume layout: {volumes}")
     with disk.open("r+b") as image:
         image.seek(446)

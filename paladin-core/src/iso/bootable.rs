@@ -182,12 +182,20 @@ pub(super) fn check(file: &mut File) -> Result<()> {
     validate(file).map(|_| ())
 }
 
+/// A native disc may have a valid catalog and kernel but an unfamiliar
+/// loader. Only a recognized loader lets us check the link between them.
+pub(crate) enum NativeBoot {
+    Absent,
+    UnknownLoader,
+    Verified,
+}
+
 pub(crate) fn verify_native_boot_if_present(
     file: &mut (impl Read + Seek),
     selected_offset: u64,
-) -> Result<bool> {
+) -> Result<NativeBoot> {
     if selected_offset != VOLUME_BYTE_OFFSET {
-        return Ok(false);
+        return Ok(NativeBoot::Absent);
     }
     let boot = block(file, 17)?;
     let native_marker = b"TempleOS RedSea\0";
@@ -200,9 +208,14 @@ pub(crate) fn verify_native_boot_if_present(
         || (&supplementary[314..330] == native_marker
             && boot[7..39].starts_with(b"EL TORITO SPECIFICATION"));
     if !native {
-        return Ok(false);
+        return Ok(NativeBoot::Absent);
     }
-    validate(file).map(|_| true)
+    let template = validate(file)?;
+    Ok(if template.kernel_table.is_some() {
+        NativeBoot::Verified
+    } else {
+        NativeBoot::UnknownLoader
+    })
 }
 
 pub(super) fn copy_template_with_capacity(

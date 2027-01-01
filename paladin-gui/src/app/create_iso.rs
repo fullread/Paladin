@@ -233,9 +233,7 @@ impl IsoForm {
             Kind::Bootable => {
                 ui.label("Create an editable bootable disc from a TempleOS distribution ISO.");
                 if ui.button("Choose source ISO…").clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter("TempleOS ISO", &["iso"])
-                        .pick_file()
+                    && let Some(path) = super::picker::open("TempleOS ISO", &["iso"]).pick_file()
                 {
                     self.select_template(path);
                 }

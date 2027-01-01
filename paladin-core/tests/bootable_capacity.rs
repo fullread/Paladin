@@ -18,6 +18,23 @@ use paladin_core::{
 const MIB: usize = 1024 * 1024;
 const BLOCK: usize = 2048;
 const BOOT_OFFSET: usize = 22 * BLOCK;
+const LOADER_MARKER: &[u8] = b"TempleOS requires a 64-bit capable processor.\n\r\0";
+
+// A concurrent fork can keep the editor's lock alive until exec on Unix.
+// Coordinate only the two CLI launch sites and the lock handoff below.
+#[cfg(unix)]
+static CLI_CALLS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn cli(path: &Path, args: &[&str]) -> std::process::Output {
+    #[cfg(unix)]
+    let _guard = CLI_CALLS.read().unwrap();
+    Command::new(env!("CARGO_BIN_EXE_paladinfs"))
+        .arg("--image")
+        .arg(path)
+        .args(args)
+        .output()
+        .unwrap()
+}
 
 fn both_u32(field: &mut [u8], value: u32) {
     field[..4].copy_from_slice(&value.to_le_bytes());
@@ -70,10 +87,9 @@ fn write_template(path: &Path) {
     catalog[30..33].copy_from_slice(&[0x55, 0xaa, 0x88]);
     catalog[38..40].copy_from_slice(&4u16.to_le_bytes());
     catalog[40..44].copy_from_slice(&21u32.to_le_bytes());
-    let marker = b"TempleOS requires a 64-bit capable processor.\n\r\0";
     let loader = &mut bytes[21 * BLOCK..22 * BLOCK];
-    loader[..marker.len()].copy_from_slice(marker);
-    let table = &mut loader[marker.len()..];
+    loader[..LOADER_MARKER.len()].copy_from_slice(LOADER_MARKER);
+    let table = &mut loader[LOADER_MARKER.len()..];
     table[..4].copy_from_slice(&(kernel / 4).to_le_bytes());
     let shift = u16::try_from(kernel % 4).unwrap();
     table[4..6].copy_from_slice(&(1 + u16::from(shift != 0)).to_le_bytes());
@@ -92,6 +108,128 @@ fn writable(path: &Path) -> RedSeaImage<File> {
         .open(path)
         .unwrap();
     RedSeaImage::mount(file, VOLUME_BYTE_OFFSET).unwrap()
+}
+
+#[test]
+fn boot_status_checks_only_the_selected_volume_and_validates_the_catalog() {
+    use paladin_core::verify::{BootStatus, boot_status};
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("disc.img");
+    write_template(&path);
+    let mut bytes = Cursor::new(fs::read(&path).unwrap());
+    // Place an independent data volume in the unused ISO system area.
+    RedSeaFormatter::format(&mut bytes, 16, 0, 0).unwrap();
+    let mut data = RedSeaImage::mount(&mut bytes, 0).unwrap();
+    assert_eq!(boot_status(&mut data).unwrap(), BootStatus::NoLoader);
+    let mut optical = RedSeaImage::mount(&mut bytes, VOLUME_BYTE_OFFSET).unwrap();
+    assert_eq!(boot_status(&mut optical).unwrap(), BootStatus::BootableIso);
+
+    bytes.get_mut()[20 * BLOCK + 28] ^= 1;
+    let mut damaged = RedSeaImage::mount(&mut bytes, VOLUME_BYTE_OFFSET).unwrap();
+    assert!(
+        matches!(boot_status(&mut damaged).unwrap(), BootStatus::Invalid(reason) if reason.contains("catalog"))
+    );
+
+    let blank = tmp.path().join("data.iso");
+    paladin_core::iso::create_data_iso(&blank, 1).unwrap();
+    assert_eq!(
+        boot_status(&mut writable(&blank)).unwrap(),
+        BootStatus::NoLoader
+    );
+}
+
+#[test]
+fn unfamiliar_iso_loader_cannot_confirm_a_kernel_reference() {
+    use paladin_core::verify::{BootStatus, boot_status};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("disc.iso");
+    write_template(&path);
+    let mut disc = fs::read(&path).unwrap();
+    let table = 21 * BLOCK + LOADER_MARKER.len();
+    disc[table..table + 4].fill(0);
+    fs::write(&path, &disc).unwrap();
+    assert!(matches!(
+        boot_status(&mut writable(&path)).unwrap(),
+        BootStatus::Invalid(_)
+    ));
+
+    // Without BootDVD's marker the table position is unknown. Finding
+    // a live kernel alone cannot establish that the loader points to it.
+    disc[21 * BLOCK] ^= 1;
+    fs::write(&path, &disc).unwrap();
+    assert_eq!(
+        boot_status(&mut writable(&path)).unwrap(),
+        BootStatus::Unrecognized
+    );
+    for command in ["info", "volumes"] {
+        let output = cli(&path, &[command, "--json"]);
+        assert!(output.status.success());
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let row = if command == "info" { &json } else { &json[0] };
+        assert_eq!(row["boot_status"], "unknown");
+        assert_eq!(row["boot_detail"], BootStatus::Unrecognized.detail());
+    }
+    let copy = tmp.path().join("copy.iso");
+    create_bootable_iso(&path, &copy).unwrap();
+    assert_eq!(fs::read(copy).unwrap(), disc);
+}
+
+#[test]
+fn info_and_volumes_agree_on_bootability_even_with_a_damaged_catalog() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("disc.img");
+    write_template(&path);
+    let run = |args: &[&str]| {
+        let output = cli(&path, args);
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&run(args)).unwrap();
+    let row = |offset: u64, info: &serde_json::Value| {
+        serde_json::json!({
+            "offset": offset, "size": info["size_bytes"],
+            "boot_status": info["boot_status"], "boot_detail": info["boot_detail"],
+        })
+    };
+    assert!(run(&["info"]).contains("boot_status   = Bootable"));
+    let detected = json(&["info", "--json"]);
+    assert_eq!(detected["boot_status"], "bootable");
+    assert!(detected["boot_detail"].as_str().unwrap().contains("ISO"));
+
+    // The same image can contain a data volume outside the ISO boot path.
+    let mut disc = Cursor::new(fs::read(&path).unwrap());
+    RedSeaFormatter::format(&mut disc, 16, 0, 0).unwrap();
+    fs::write(&path, disc.get_ref()).unwrap();
+    let data = json(&["--offset", "0", "info", "--json"]);
+    assert_eq!(data["boot_status"], "not_bootable");
+    let optical = ["--offset", "0xB000", "info", "--json"];
+    assert_eq!(json(&optical), detected);
+    assert_eq!(
+        json(&["volumes", "--json"]),
+        serde_json::json!([row(0, &data), row(VOLUME_BYTE_OFFSET, &detected)])
+    );
+    let listing = run(&["volumes"]);
+    let mut lines = listing.lines().skip(1);
+    assert!(lines.next().unwrap().ends_with("Not bootable"));
+    assert!(lines.next().unwrap().ends_with("Bootable"));
+    assert_eq!(lines.next(), None);
+
+    disc.get_mut()[20 * BLOCK + 28] ^= 1;
+    fs::write(&path, disc.get_ref()).unwrap();
+    let damaged = json(&optical);
+    assert_eq!(damaged["boot_status"], "not_bootable");
+    assert!(damaged["boot_detail"].as_str().unwrap().contains("catalog"));
+    assert_eq!(damaged["unique_id"], detected["unique_id"]);
+    assert!(run(&["--offset", "0xB000", "info"]).contains("boot_status   = Not bootable"));
+    assert_eq!(
+        json(&["volumes", "--json"]),
+        serde_json::json!([row(0, &data), row(VOLUME_BYTE_OFFSET, &damaged)])
+    );
 }
 
 #[test]
@@ -150,12 +288,7 @@ fn verify_checks_the_redsea_end_against_the_supplementary_descriptor() {
     );
     let verify = |disc: &[u8]| {
         fs::write(&path, disc).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_paladinfs"))
-            .arg("--image")
-            .arg(&path)
-            .args(["verify", "--json"])
-            .output()
-            .unwrap();
+        let output = cli(&path, &["verify", "--json"]);
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         (output.status, report)
     };
@@ -266,7 +399,11 @@ fn bootable_builds_require_a_stable_template_and_can_retry_after_edits() {
     }
     assert_eq!(fs::read(&built).unwrap(), b"previous output");
     assert_eq!(fs::read_dir(&outputs).unwrap().count(), 1);
-    drop(editor);
+    {
+        #[cfg(unix)]
+        let _guard = CLI_CALLS.write().unwrap();
+        drop(editor);
+    }
 
     let _other_reader = open_image_for_stable_read(&source).unwrap();
     create_bootable_iso(&alias, &copy).unwrap();

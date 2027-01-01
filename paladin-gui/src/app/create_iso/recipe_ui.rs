@@ -106,7 +106,8 @@ impl IsoForm {
         }
         ui.horizontal(|ui| {
             if ui.button("Load recipe…").clicked()
-                && let Some(path) = recipe_picker().pick_file()
+                && let Some(path) =
+                    crate::app::picker::open("Paladin build recipe", &["json"]).pick_file()
                 && let Err(e) = self.load_recipe(&path)
             {
                 self.error = Some(e.to_string());
@@ -119,7 +120,8 @@ impl IsoForm {
                 )
                 .clicked()
                 && let Some(Source::Project(recipe, _)) = recipe
-                && let Some(path) = recipe_picker()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Paladin build recipe", &["json"])
                     .set_file_name("templeos-build.json")
                     .save_file()
                 && let Err(error) = self.save_recipe(recipe, &path)
@@ -131,8 +133,4 @@ impl IsoForm {
             ui.weak(message);
         }
     }
-}
-
-fn recipe_picker() -> rfd::FileDialog {
-    rfd::FileDialog::new().add_filter("Paladin build recipe", &["json"])
 }

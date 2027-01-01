@@ -18,7 +18,7 @@ pub fn show(ui: &mut egui::Ui, mv: &mut MountedVolume) {
         let last_idx = mv.breadcrumbs.len().saturating_sub(1);
         for (i, crumb) in mv.breadcrumbs.iter().enumerate() {
             let is_last = i == last_idx;
-            let name = crumb.name.as_str();
+            let name = crate::app::compare::display_path(&crumb.name);
 
             if is_last {
                 ui.label(egui::RichText::new(name).strong());

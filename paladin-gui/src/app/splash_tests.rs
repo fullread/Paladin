@@ -29,14 +29,23 @@ fn startup_art_waits_for_input_and_mount_cancel_returns_to_welcome() {
     let ctx = egui::Context::default();
     let mut app = startup(&ctx);
     let first = frame_at(&mut app, &ctx, 0.0);
-    assert!(
-        first
-            .shapes
-            .iter()
-            .any(|s| matches!(s.shape, egui::Shape::Mesh(_)))
-    );
+    // The social image already includes the gold title and subtitle. Show the
+    // whole 2:1 image once above the footer, without the old title overlay.
+    let mut images = first.shapes.iter().filter_map(|s| match &s.shape {
+        egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
+        _ => None,
+    });
+    let art = images.next().expect("splash artwork");
+    assert!(images.next().is_none());
+    assert_eq!(art.size(), egui::vec2(640.0, 320.0));
     assert!(first.shapes.iter().any(|s| {
-        matches!(&s.shape, egui::Shape::Text(text) if text.galley.text() == super::version_label())
+        matches!(&s.shape, egui::Shape::Text(text)
+            if text.galley.text() == concat!("v", env!("CARGO_PKG_VERSION")))
+    }));
+    assert!(first.shapes.iter().any(|s| {
+        matches!(&s.shape, egui::Shape::Text(text)
+            if text.galley.text() == "Click or press a key to continue"
+                && text.visual_bounding_rect().top() > art.bottom())
     }));
     for time in [5.0, 3600.0] {
         frame_at(&mut app, &ctx, time);
@@ -66,6 +75,33 @@ fn a_primary_click_dismisses_the_splash() {
     assert!(matches!(app.state, AppState::NoVolume));
 }
 
+fn startup_resize(
+    app: &mut PaladinApp,
+    ctx: &egui::Context,
+    size: egui::Vec2,
+    monitor: Option<egui::Vec2>,
+) -> Option<egui::Vec2> {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .monitor_size = monitor;
+    let output = super::test_frame(ctx, input, |ui| {
+        app.ui(ui, &mut eframe::Frame::_new_kittest())
+    });
+    output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .iter()
+        .find_map(|cmd| match cmd {
+            egui::ViewportCommand::InnerSize(size) => Some(*size),
+            _ => None,
+        })
+}
+
 #[test]
 fn startup_fits_the_monitor_and_leaves_manual_resizing_alone() {
     for (monitor, expected) in [
@@ -74,30 +110,50 @@ fn startup_fits_the_monitor_and_leaves_manual_resizing_alone() {
     ] {
         let ctx = egui::Context::default();
         let mut app = startup(&ctx);
-        let mut frame = |size| {
-            let mut input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                ..Default::default()
-            };
-            input
-                .viewports
-                .get_mut(&egui::ViewportId::ROOT)
-                .unwrap()
-                .monitor_size = Some(monitor);
-            let output = super::test_frame(&ctx, input, |ui| {
-                app.ui(ui, &mut eframe::Frame::_new_kittest())
-            });
-            output.viewport_output[&egui::ViewportId::ROOT]
-                .commands
-                .iter()
-                .find_map(|cmd| match cmd {
-                    egui::ViewportCommand::InnerSize(size) => Some(*size),
-                    _ => None,
-                })
-        };
+        let mut frame = |size| startup_resize(&mut app, &ctx, size, Some(monitor));
         assert_eq!(frame(egui::vec2(640.0, 400.0)), Some(expected));
         assert_eq!(frame(egui::vec2(840.0, 580.0)), None);
     }
+}
+
+#[test]
+fn startup_waits_for_wayland_to_report_the_fractionally_scaled_monitor() {
+    let ctx = egui::Context::default();
+    let mut app = startup(&ctx);
+    let initial = egui::vec2(720.0, 450.0);
+    let monitor = egui::vec2(1440.0, 900.0) / 1.05;
+    let mut frame = |size, output| startup_resize(&mut app, &ctx, size, output);
+    assert_eq!(frame(initial, None), None);
+    assert_eq!(frame(initial, Some(egui::Vec2::ZERO)), None);
+    assert_eq!(
+        frame(initial, Some(monitor)),
+        Some(egui::vec2(1280.0, monitor.y - 112.0))
+    );
+    assert_eq!(frame(egui::vec2(930.0, 610.0), Some(monitor)), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn only_wayland_skips_the_integer_scale_clamp_before_placement() {
+    for wayland in [true, false] {
+        let viewport = crate::linux_viewport(egui::ViewportBuilder::default(), wayland);
+        assert_eq!(viewport.app_id.as_deref(), Some(crate::APP_ID));
+        assert_eq!(viewport.clamp_size_to_monitor_size, Some(!wayland));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_desktop_entry_matches_the_window_and_shield() {
+    let entry = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("linux")
+        .join(format!("{}.desktop", crate::APP_ID));
+    let desktop = std::fs::read_to_string(entry).unwrap();
+    for field in ["Icon", "StartupWMClass"] {
+        let expected = format!("{field}={}", crate::APP_ID);
+        assert!(desktop.lines().any(|line| line == expected));
+    }
+    assert!(desktop.lines().any(|line| line == "Exec=paladin"));
 }
 
 #[test]

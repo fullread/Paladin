@@ -10,6 +10,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use paladin_core::{DIR_ENTRY_SIZE, DirEntry, RedSeaFormatter, RedSeaImage};
 
+// On Unix a concurrent test's child can inherit the editor descriptor until
+// exec. Let CLI calls overlap, but close editors between calls so that the
+// next assertion observes the last close without retries or an explicit unlock.
+#[cfg(unix)]
+static CLI_CALLS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn drop_editor<T>(editor: T) {
+    #[cfg(unix)]
+    let _guard = CLI_CALLS.write().unwrap();
+    drop(editor);
+}
+
 struct TestImage(PathBuf);
 
 impl TestImage {
@@ -55,6 +67,8 @@ impl TestImage {
     }
 
     fn run(&self, flags: &[&str], command: &[&str]) -> Output {
+        #[cfg(unix)]
+        let _guard = CLI_CALLS.read().unwrap();
         Command::new(env!("CARGO_BIN_EXE_paladinfs"))
             .arg("--image")
             .arg(&self.0)
@@ -482,7 +496,7 @@ fn image_conversion_respects_other_writers_and_releases_the_lock() {
     assert!(!busy.status.success());
     assert!(busy.stdout.is_empty());
     assert!(String::from_utf8_lossy(&busy.stderr).contains("already in use"));
-    drop(handle);
+    drop_editor(handle);
     assert_eq!(fs::read(&image.0).unwrap(), before);
     assert_payload(&image.run(&[], &["compress", "/marker"]), b"/marker..Z\n");
     assert_payload(&image.run(&[], &["decompress", "/marker..Z"]), b"/marker\n");
@@ -582,7 +596,7 @@ fn extract_cannot_replace_another_sessions_mounted_image() {
 
     // A subsequent reader can see the editing session's writes at the original path.
     mounted.add_file(b"later", b"still mounted").unwrap();
-    drop(mounted);
+    drop_editor(mounted);
     assert_payload(&target.run(&[], &["cat", "/later"]), b"still mounted");
 
     let result = extract(&target.0);
@@ -665,12 +679,18 @@ fn volumes_lists_physical_offsets_and_byte_sizes_in_disk_order() {
     let mut lines = listing.lines();
     assert_eq!(
         lines.next().unwrap().split_whitespace().collect::<Vec<_>>(),
-        ["OFFSET", "(bytes)", "SIZE", "(bytes)"]
+        ["OFFSET", "(bytes)", "SIZE", "(bytes)", "BOOT", "STATUS"]
     );
     let rows: Vec<_> = lines
         .map(|line| line.split_whitespace().collect::<Vec<_>>())
         .collect();
-    assert_eq!(rows, [["0x200", "4096"], ["0xB000", "9728"]]);
+    assert_eq!(
+        rows,
+        [
+            ["0x200", "4096", "Not", "bootable"],
+            ["0xB000", "9728", "Not", "bootable"]
+        ]
+    );
 }
 
 #[test]
@@ -683,18 +703,19 @@ fn volumes_with_no_matches_succeeds_with_only_the_header() {
             .unwrap()
             .split_whitespace()
             .collect::<Vec<_>>(),
-        ["OFFSET", "(bytes)", "SIZE", "(bytes)"]
+        ["OFFSET", "(bytes)", "SIZE", "(bytes)", "BOOT", "STATUS"]
     );
 }
 
 #[test]
 fn volumes_json_returns_physical_byte_offsets_and_sizes_in_disk_order() {
     let image = TestImage::new(&[(0xB000, 19, b"second"), (0x200, 8, b"first")]);
+    let detail = paladin_core::verify::BootStatus::NoLoader.detail();
     assert_eq!(
         image.json(&[], "volumes"),
         serde_json::json!([
-            {"offset": 512, "size": 4096},
-            {"offset": 45056, "size": 9728}
+            {"offset": 512, "size": 4096, "boot_status": "not_bootable", "boot_detail": detail},
+            {"offset": 45056, "size": 9728, "boot_status": "not_bootable", "boot_detail": detail}
         ])
     );
 }
@@ -708,8 +729,52 @@ fn volumes_json_returns_arrays_for_zero_and_one_match() {
     let image = TestImage::new(&[(0, 8, b"only")]);
     assert_eq!(
         image.json(&[], "volumes"),
-        serde_json::json!([{"offset": 0, "size": 4096}])
+        serde_json::json!([{
+            "offset": 0, "size": 4096, "boot_status": "not_bootable",
+            "boot_detail": paladin_core::verify::BootStatus::NoLoader.detail()
+        }])
     );
+}
+
+#[test]
+fn volumes_reports_unknown_per_volume_and_keeps_offsets_during_an_edit() {
+    let image = TestImage::new(&[(512, 8, b"first"), (0x2000, 19, b"second")]);
+    let mut bytes = fs::read(&image.0).unwrap();
+    bytes[512] = 0xeb; // Unrecognized jump in just the first volume.
+    fs::write(&image.0, &bytes).unwrap();
+
+    let before = image.json(&[], "volumes");
+    assert_eq!(before[0]["boot_status"], "unknown");
+    assert!(
+        before[0]["boot_detail"]
+            .as_str()
+            .unwrap()
+            .contains("unrecognized")
+    );
+    assert_eq!(before[1]["boot_status"], "not_bootable");
+    let text = image.run(&[], &["volumes"]);
+    assert!(text.status.success() && text.stderr.is_empty());
+    let listing = std::str::from_utf8(&text.stdout).unwrap();
+    assert!(listing.lines().nth(1).unwrap().ends_with("Unknown"));
+
+    let editor = paladin_core::open_image_for_edit(&image.0).unwrap();
+    let busy = image.json(&[], "volumes");
+    let rows = busy.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row["offset"], before[i]["offset"]);
+        assert_eq!(row["size"], before[i]["size"]);
+        assert_eq!(row["boot_status"], "unknown");
+        assert!(
+            row["boot_detail"]
+                .as_str()
+                .unwrap()
+                .contains("open for editing")
+        );
+    }
+    drop_editor(editor);
+    assert_eq!(image.json(&[], "volumes"), before);
+    assert_eq!(fs::read(&image.0).unwrap(), bytes);
 }
 
 #[test]
@@ -747,6 +812,11 @@ fn info_json_reads_the_autodetected_boot_sector() {
     assert_eq!(info["data_area"], 90);
     assert_eq!(info["volume_end"], 96);
     assert_eq!(info["unique_id"], "0xfedcba9876543211");
+    assert_eq!(info["boot_status"], "not_bootable");
+    assert_eq!(
+        info["boot_detail"],
+        "No TempleOS boot loader found for this volume."
+    );
 
     assert_payload(
         &image.run(&[], &["info"]),
@@ -757,10 +827,54 @@ fn info_json_reads_the_autodetected_boot_sector() {
             "bitmap_sects  = 1\n",
             "data_area     = 90\n",
             "volume_end    = 96\n",
-            "unique_id     = 0xfedcba9876543211\n"
+            "unique_id     = 0xfedcba9876543211\n",
+            "boot_status   = Not bootable\n",
+            "boot_detail   = No TempleOS boot loader found for this volume.\n"
         )
         .as_bytes(),
     );
+}
+
+#[test]
+fn info_keeps_the_boot_fields_when_the_loader_is_unrecognized() {
+    let image = TestImage::new(&[(512, 8, b"file")]);
+    let mut bytes = fs::read(&image.0).unwrap();
+    bytes[512] = 0xeb;
+    fs::write(&image.0, &bytes).unwrap();
+
+    let info = image.json(&[], "info");
+    assert_eq!(info["sects"], 8);
+    assert_eq!(info["boot_status"], "unknown");
+    assert!(
+        info["boot_detail"]
+            .as_str()
+            .unwrap()
+            .contains("unrecognized")
+    );
+    let text = image.run(&[], &["info"]);
+    assert!(text.status.success() && text.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&text.stdout).contains("boot_status   = Unknown\n"));
+    assert_eq!(fs::read(&image.0).unwrap(), bytes);
+}
+
+#[test]
+fn info_skips_the_boot_check_while_an_editor_holds_the_image() {
+    let image = TestImage::new(&[(512, 8, b"file")]);
+    let before = image.json(&[], "info");
+    let editor = paladin_core::open_image_for_edit(&image.0).unwrap();
+    for flags in [&[][..], &["--offset", "512"][..]] {
+        let info = image.json(flags, "info");
+        assert_eq!(info["unique_id"], before["unique_id"]);
+        assert_eq!(info["boot_status"], "unknown");
+        assert!(
+            info["boot_detail"]
+                .as_str()
+                .unwrap()
+                .contains("open for editing")
+        );
+    }
+    drop_editor(editor);
+    assert_eq!(image.json(&[], "info"), before);
 }
 
 #[test]
@@ -2551,7 +2665,7 @@ fn cat_and_extract_read_one_stable_version_or_refuse_before_output() {
     let root = editor.boot().root_clus;
     editor.delete_in(root, b"marker").unwrap();
     editor.add_file(b"marker", b"new contents").unwrap();
-    drop(editor);
+    drop_editor(editor);
 
     let _other_reader = paladin_core::open_image_for_stable_read(&image.0).unwrap();
     assert_payload(&image.cat(&[]), b"new contents");

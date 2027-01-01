@@ -9,7 +9,7 @@ use eframe::egui;
 use paladin_core::DirEntry;
 
 use super::{RowIndex, directory_rows};
-use crate::app::MenuAction;
+use crate::app::{MenuAction, compare::display_path};
 use crate::state::{BreadcrumbEntry, MountedVolume};
 
 #[cfg(test)]
@@ -33,7 +33,7 @@ fn read_directory(mv: &mut MountedVolume, cluster: i64) -> paladin_core::Result<
 pub fn show(ui: &mut egui::Ui, mv: &mut MountedVolume) {
     let root_clus = mv.img.boot().root_clus;
     let root_path = vec![BreadcrumbEntry {
-        name: "/".to_string(),
+        name: b"/".to_vec(),
         clus: root_clus,
     }];
 
@@ -204,7 +204,8 @@ fn render_deleted_leaf(
     } else {
         egui_phosphor::regular::FILE
     };
-    let label = egui::RichText::new(format!("{icon}  {} [deleted]", entry.name_str())).weak();
+    let label =
+        egui::RichText::new(format!("{icon}  {} [deleted]", display_path(&entry.name))).weak();
     ui.push_id(("tree_deleted", parent, slot), |ui| {
         ui.horizontal(|ui| {
             ui.add_space(14.0);
@@ -229,7 +230,6 @@ fn render_dir_node(
     clicked_path: &mut Option<Vec<BreadcrumbEntry>>,
     context_pick: &mut Option<TreeContextPick>,
 ) {
-    let name = String::from_utf8_lossy(&dir.name).into_owned();
     let clus = dir.clus;
     let entry_action = |action| TreeContextPick::EntryAction {
         parent_path: parent_path.to_vec(),
@@ -241,7 +241,7 @@ fn render_dir_node(
     // Header clicks and child rendering share the same root-to-folder path.
     let mut this_path = parent_path.to_vec();
     this_path.push(BreadcrumbEntry {
-        name: name.clone(),
+        name: dir.name.clone(),
         clus,
     });
 
@@ -253,10 +253,11 @@ fn render_dir_node(
 
     egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false)
         .show_header(ui, |ui| {
+            let label = display_path(&dir.name);
             let resp = ui
                 .selectable_label(
                     is_current,
-                    format!("{}  {name}", egui_phosphor::regular::FOLDER),
+                    format!("{}  {label}", egui_phosphor::regular::FOLDER),
                 )
                 .interact(egui::Sense::click_and_drag());
             let parent = parent_path
@@ -264,7 +265,7 @@ fn render_dir_node(
                 .expect("parent_path always contains root")
                 .clus;
             if !mv.read_only {
-                crate::app::transfer::host_target(&resp, clus, &name);
+                crate::app::transfer::host_target(&resp, clus, &label);
                 super::drag_entry(&resp, parent, slot, dir);
                 if let Some(payload) = super::dropped_entry(&resp) {
                     crate::app::dispatch_drop(mv, payload, clus);
@@ -339,7 +340,7 @@ fn render_file_node(
     parent_path: &[BreadcrumbEntry],
     context_pick: &mut Option<TreeContextPick>,
 ) {
-    let name = String::from_utf8_lossy(&file.name).into_owned();
+    let name = display_path(&file.name);
     let entry_action = |action| TreeContextPick::EntryAction {
         parent_path: parent_path.to_vec(),
         slot,

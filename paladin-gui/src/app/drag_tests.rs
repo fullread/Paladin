@@ -317,11 +317,16 @@ fn moving_an_open_folders_ancestor_rebuilds_its_live_breadcrumb_trail() {
         let trail: Vec<_> = mv
             .breadcrumbs
             .iter()
-            .map(|b| (b.name.as_str(), b.clus))
+            .map(|b| (b.name.as_slice(), b.clus))
             .collect();
         assert_eq!(
             trail,
-            [("/", root), ("dst", dst), ("src", src), ("open", open)]
+            [
+                (b"/".as_slice(), root),
+                (b"dst", dst),
+                (b"src", src),
+                (b"open", open)
+            ]
         );
         import_bytes(mv, b"after", b"next edit", false);
         assert_eq!(mv.img.open("/dst/src/open/after").unwrap(), b"next edit");

@@ -61,18 +61,16 @@ fn export(
     } else {
         None
     };
+    // The native picker needs a text suggestion. Avoid silently substituting
+    // replacement characters for bytes that cannot be represented in UTF-8.
     let name = match &target {
-        Some(target) => target.entry.name_str(),
-        None => mv.breadcrumbs.last().map_or("", |c| c.name.as_str()).into(),
+        Some(target) => Some(&target.entry.name),
+        None => mv.breadcrumbs.last().map(|c| &c.name),
     };
-    let default = if name.is_empty()
-        || name.contains(['/', '\\', ':'])
-        || matches!(name.as_ref(), "." | "..")
-    {
-        "RedSea"
-    } else {
-        &name
-    };
+    let default = name
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .filter(|&s| !matches!(s, "" | "." | "..") && !s.contains(['/', '\\', ':']))
+        .unwrap_or("RedSea");
     let Some(path) = choose(default) else {
         return Ok(());
     };
@@ -115,7 +113,7 @@ pub(crate) fn host_target(response: &egui::Response, cluster: i64, label: &str) 
     }
 }
 
-pub(super) fn hovered_target(ctx: &egui::Context) -> Option<(i64, String)> {
+pub(crate) fn hovered_target(ctx: &egui::Context) -> Option<(i64, String)> {
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|d| d.get_temp::<(u64, i64, String)>(egui::Id::unique(HOST_TARGET)))
         .filter(|v| v.0 == pass)
@@ -144,7 +142,7 @@ mod tests {
                 } else {
                     mv.current_dir_clus = folder;
                     mv.breadcrumbs.push(BreadcrumbEntry {
-                        name: "Docs".into(),
+                        name: b"Docs".to_vec(),
                         clus: folder,
                     });
                 }
@@ -179,6 +177,38 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn read_only_folder_export_rechecks_raw_name_after_in_place_rename() {
+        with_test_image(|path| {
+            let mut writer = mount_image(path.to_owned(), 0).unwrap();
+            let folder = writer.img.mkdir(b"X\xFE").unwrap();
+            writer.img.add_file_in(folder, b"note", b"content").unwrap();
+            drop(writer);
+
+            let mut mv = mount_image_with_mode(path.to_owned(), 0, true).unwrap();
+            mv.current_dir_clus = folder;
+            mv.breadcrumbs.push(BreadcrumbEntry {
+                name: b"X\xFE".to_vec(),
+                clus: folder,
+            });
+            let host = tempfile::tempdir().unwrap();
+            let destination = host.path().join("export");
+            let err = export(&mut mv, false, |default| {
+                assert_eq!(default, "RedSea");
+                let mut writer = mount_image(path.to_owned(), 0).unwrap();
+                writer.img.rename_place(b"X\xFE", b"X\xFF").unwrap();
+                Some(destination.clone())
+            })
+            .unwrap_err();
+            assert!(err.contains("folder changed"), "{err}");
+            assert_eq!(host.path().read_dir().unwrap().count(), 0);
+
+            mv.breadcrumbs.last_mut().unwrap().name = b"X\xFF".to_vec();
+            export(&mut mv, false, |_| Some(destination.clone())).unwrap();
+            assert_eq!(std::fs::read(destination.join("note")).unwrap(), b"content");
+        });
     }
 
     #[test]

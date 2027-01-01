@@ -1,11 +1,13 @@
 //! Volume selection and background scanning for the mount dialog.
 
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 use eframe::egui;
-use paladin_core::{DetectedVolume, detect_volumes_while};
+use egui::AtomExt as _;
+use paladin_core::verify::{BootStatus, boot_status};
+use paladin_core::{DetectedVolume, RedSeaImage, detect_volumes_while, open_image_for_stable_read};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) enum OffsetChoice {
@@ -28,7 +30,45 @@ pub(crate) struct ScannedImage {
     // Keep the file open so its identity remains available even if the path
     // is replaced while the user is choosing a volume.
     pub file: File,
-    pub volumes: Vec<DetectedVolume>,
+    pub volumes: Vec<ScannedVolume>,
+}
+
+pub(crate) struct ScannedVolume {
+    pub volume: DetectedVolume,
+    boot: Result<BootStatus, String>,
+}
+
+fn scan_image(path: &Path, active: impl Fn() -> bool) -> paladin_core::Result<ScannedImage> {
+    let mut file = File::open(path)?;
+    let detected = detect_volumes_while(&mut file, &active)?;
+    let mut volumes = Vec::with_capacity(detected.len());
+    if !detected.is_empty() && active() {
+        // Only the boot checks need a stable reader. Never send its lock to
+        // the dialog, which may immediately open the same image for editing.
+        let reader = open_image_for_stable_read(path);
+        for volume in detected {
+            if !active() {
+                break;
+            }
+            let boot = match &reader {
+                Ok(reader) => inspect_boot(&file, reader, volume).map_err(|e| e.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
+            volumes.push(ScannedVolume { volume, boot });
+        }
+    }
+    Ok(ScannedImage { file, volumes })
+}
+
+fn inspect_boot(
+    scanned: &File,
+    reader: &File,
+    volume: DetectedVolume,
+) -> paladin_core::Result<BootStatus> {
+    let mut image = RedSeaImage::mount(reader.try_clone()?, volume.byte_offset)?;
+    // The image may have been replaced or edited between discovery and locking.
+    volume.validate_mount(scanned, &mut image)?;
+    boot_status(&mut image)
 }
 
 impl Detection {
@@ -40,9 +80,12 @@ impl Detection {
             return Ok(None);
         };
         if let Self::Ready(scanned) = self
-            && let Some(volume) = scanned.volumes.iter().find(|v| v.byte_offset == *offset)
+            && let Some(row) = scanned
+                .volumes
+                .iter()
+                .find(|v| v.volume.byte_offset == *offset)
         {
-            return Ok(Some((&scanned.file, *volume)));
+            return Ok(Some((&scanned.file, row.volume)));
         }
         Err("Rescan the image to select a detected volume.".into())
     }
@@ -52,7 +95,8 @@ pub(crate) struct Scan {
     result: mpsc::Receiver<Result<ScannedImage, String>>,
     // The worker holds a Weak reference. Replacing this scan or dropping
     // the dialog cancels it without making the UI wait for the thread.
-    _lifetime: Arc<()>,
+    // Manual writable Open drops it early and waits for the reader to close.
+    lifetime: Option<Arc<()>>,
 }
 
 #[derive(Default)]
@@ -82,13 +126,8 @@ impl MountForm {
         let worker = std::thread::Builder::new()
             .name("volume-detection".into())
             .spawn(move || {
-                let scanned = File::open(path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|mut file| {
-                        detect_volumes_while(&mut file, || active.strong_count() != 0)
-                            .map(|volumes| ScannedImage { file, volumes })
-                            .map_err(|e| e.to_string())
-                    });
+                let scanned =
+                    scan_image(&path, || active.strong_count() != 0).map_err(|e| e.to_string());
                 if send.send(scanned).is_ok() {
                     ctx.request_repaint();
                 }
@@ -96,33 +135,54 @@ impl MountForm {
         self.detection = match worker {
             Ok(_) => Detection::Scanning(Scan {
                 result,
-                _lifetime: lifetime,
+                lifetime: Some(lifetime),
             }),
             Err(e) => Detection::Failed(e.to_string()),
         };
     }
 
-    pub fn poll_detection(&mut self) {
+    /// Return true when a deferred manual Open can take the writer lock.
+    pub fn poll_detection(&mut self) -> bool {
         let Detection::Scanning(scan) = &self.detection else {
-            return;
+            return false;
         };
         let result = match scan.result.try_recv() {
             Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Empty) => return false,
             Err(mpsc::TryRecvError::Disconnected) => Err("The scan stopped unexpectedly.".into()),
         };
+        if scan.lifetime.is_none() {
+            self.detection = Detection::Idle;
+            return true;
+        }
         self.detection = match result {
             Ok(scanned) => {
                 if let [only] = scanned.volumes.as_slice()
                     && self.choice == OffsetChoice::Unselected
                 {
-                    self.choice = OffsetChoice::Detected(only.byte_offset);
-                    self.byte_offset_text = format!("0x{:X}", only.byte_offset);
+                    let offset = only.volume.byte_offset;
+                    self.choice = OffsetChoice::Detected(offset);
+                    self.byte_offset_text = format!("0x{offset:X}");
                 }
                 Detection::Ready(scanned)
             }
             Err(e) => Detection::Failed(e),
         };
+        false
+    }
+
+    /// Cancel an active scan before a manual writable open, without waiting
+    /// on the UI thread. The worker requests a repaint after dropping its lock.
+    pub fn defer_manual_open(&mut self) -> bool {
+        if !self.read_only
+            && self.choice == OffsetChoice::Manual
+            && self.selected_offset().is_ok()
+            && let Detection::Scanning(scan) = &mut self.detection
+        {
+            scan.lifetime = None;
+            return true;
+        }
+        false
     }
 
     pub fn selected_offset(&self) -> Result<u64, String> {
@@ -146,6 +206,10 @@ impl MountForm {
     pub fn show_volume_options(&mut self, ui: &mut egui::Ui) {
         match &self.detection {
             Detection::Idle => {}
+            Detection::Scanning(scan) if scan.lifetime.is_none() => {
+                ui.label("Opening volume…");
+                return;
+            }
             Detection::Scanning(_) => {
                 ui.label("Searching for RedSea volumes…");
             }
@@ -169,15 +233,26 @@ impl MountForm {
                     row_height,
                     volumes.len(),
                     |ui, rows| {
-                        for volume in &volumes[rows] {
+                        for ScannedVolume { volume, boot } in &volumes[rows] {
                             let offset = volume.byte_offset;
-                            let label = format!("0x{offset:X}  ·  {} sectors", volume.boot.sects);
+                            // Reserve the same space for geometry on every row, so the
+                            // indicators align even when offsets have different lengths.
+                            let geometry =
+                                format!("0x{offset:X}  ·  {} sectors", volume.boot.sects);
+                            let label = geometry
+                                .as_str()
+                                .atom_size(egui::vec2(268.0, row_height))
+                                .atom_max_width(268.0)
+                                .atom_align(egui::Align2::LEFT_CENTER);
+                            let (icon, status, detail) =
+                                crate::app::status::boot_indicator(ui, Some(boot.as_ref()));
                             if ui
                                 .radio_value(
                                     &mut self.choice,
                                     OffsetChoice::Detected(offset),
-                                    label,
+                                    (label, icon, status),
                                 )
+                                .on_hover_text(format!("{geometry}\n{detail}"))
                                 .changed()
                             {
                                 self.byte_offset_text = format!("0x{offset:X}");
@@ -222,5 +297,38 @@ pub(crate) fn parse_byte_offset(s: &str) -> Result<u64, String> {
         u64::from_str_radix(hex, 16).map_err(|e| e.to_string())
     } else {
         s.parse::<u64>().map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manual_write_waits_for_scan_cancellation_without_blocking_the_dialog() {
+        let (send, result) = mpsc::channel();
+        let lifetime = Arc::new(());
+        let worker = Arc::downgrade(&lifetime);
+        let mut form = MountForm {
+            detection: Detection::Scanning(Scan {
+                result,
+                lifetime: Some(lifetime),
+            }),
+            choice: OffsetChoice::Manual,
+            byte_offset_text: "0x25".into(),
+            read_only: true,
+            ..Default::default()
+        };
+        assert!(!form.defer_manual_open());
+        assert!(worker.upgrade().is_some());
+        form.read_only = false;
+        assert!(form.defer_manual_open());
+        assert!(worker.upgrade().is_none());
+        assert!(!form.poll_detection());
+        send.send(Err("scan cancelled".into())).unwrap();
+        assert!(form.poll_detection());
+        assert!(!form.poll_detection());
+        assert_eq!(form.selected_offset().unwrap(), 37);
+        assert!(form.error.is_none());
     }
 }

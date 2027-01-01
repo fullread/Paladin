@@ -8,7 +8,7 @@ use egui_extras::{Column, TableBuilder};
 use paladin_core::{Attr, DirEntry};
 
 use super::{RowIndex, directory_rows};
-use crate::app::MenuAction;
+use crate::app::{MenuAction, compare::display_path};
 use crate::state::{BreadcrumbEntry, MountedVolume};
 
 /// Read the directory on every frame so the listing reflects edits and can
@@ -106,9 +106,9 @@ pub fn show(ui: &mut egui::Ui, mv: &mut MountedVolume) {
                 // label still paints selected text, so Ctrl+C works after Alt
                 // is released. Only Alt+primary drag starts a text selection.
                 let mut name_response = None;
+                let name = display_path(&entry.name);
                 row.col(|ui| {
                     let icon = entry_icon(&entry.attr);
-                    let name = entry.name_str();
                     if entry.attr.is_deleted() {
                         name_response = Some(
                             ui.add(
@@ -172,7 +172,7 @@ pub fn show(ui: &mut egui::Ui, mv: &mut MountedVolume) {
                     && entry.attr.is_dir()
                     && !matches!(entry.name.as_slice(), b"." | b"..")
                 {
-                    crate::app::transfer::host_target(&row_resp, entry.clus, &entry.name_str());
+                    crate::app::transfer::host_target(&row_resp, entry.clus, &name);
                 }
                 if row_resp.clicked() {
                     clicked_row = Some((slot, entry));
@@ -360,9 +360,8 @@ const fn flag_char(raw: u16, mask: u16, set: char) -> char {
 /// Descend into a subdirectory. Appends a breadcrumb, updates
 /// `current_dir_clus`, clears selection and preview.
 fn navigate_into(mv: &mut MountedVolume, entry: &DirEntry) {
-    let name = String::from_utf8_lossy(&entry.name).into_owned();
     mv.breadcrumbs.push(BreadcrumbEntry {
-        name,
+        name: entry.name.clone(),
         clus: entry.clus,
     });
     mv.current_dir_clus = entry.clus;

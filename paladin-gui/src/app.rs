@@ -8,8 +8,10 @@ pub(crate) mod compare;
 pub(crate) mod create_iso;
 pub(crate) mod edit_copy;
 pub(crate) mod find;
+mod picker;
 pub(crate) mod qemu;
 pub(crate) mod splash;
+pub(crate) mod status;
 pub(crate) mod transfer;
 pub(crate) mod verify;
 
@@ -59,14 +61,7 @@ fn test_frame(
     output
 }
 
-fn version_label() -> &'static str {
-    const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
-    if VERSION.contains(['-', '+']) {
-        VERSION
-    } else {
-        VERSION.strip_suffix(".0").unwrap_or(VERSION)
-    }
-}
+const VERSION_LABEL: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 /// The top-level eframe application.
 pub struct PaladinApp {
@@ -96,9 +91,6 @@ impl PaladinApp {
 
 impl eframe::App for PaladinApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if ui.ctx().cumulative_pass_nr() == 0 {
-            crate::size_startup_window(ui.ctx());
-        }
         let dialog_was_open = matches!(&self.state, AppState::Mounted(mv) if mv.pending.is_some());
         // Check shortcuts before rendering so edits in a dialog cannot trigger file operations.
         let shortcut_action = keyboard_shortcut_action(ui.ctx(), &self.state);
@@ -174,6 +166,7 @@ pub enum MenuAction {
     AllocationMap,
     NewFile,
     NewFolder,
+    ImportFiles,
     ImportFolder,
     ExportFolder,
     ExportCurrentFolder,
@@ -294,6 +287,10 @@ fn render_menu_bar(ui: &mut egui::Ui, state: &AppState) -> Option<MenuAction> {
                     ui.close();
                 }
                 ui.separator();
+                if ui.add_enabled(writable, egui::Button::new("Import files…")).clicked() {
+                    action = Some(MenuAction::ImportFiles);
+                    ui.close();
+                }
                 if ui.add_enabled(writable, egui::Button::new("Import folder…")).clicked() {
                     action = Some(MenuAction::ImportFolder);
                     ui.close();
@@ -357,7 +354,7 @@ fn render_menu_bar(ui: &mut egui::Ui, state: &AppState) -> Option<MenuAction> {
             });
             ui.menu_button("Help", |ui| {
                 ui.label("Paladin — RedSea filesystem browser");
-                ui.label(version_label());
+                ui.label(VERSION_LABEL);
             });
         });
     });
@@ -376,6 +373,7 @@ fn apply_menu_action(state: &mut AppState, action: MenuAction) {
             action,
             MenuAction::NewFile
                 | MenuAction::NewFolder
+                | MenuAction::ImportFiles
                 | MenuAction::ImportFolder
                 | MenuAction::Rename
                 | MenuAction::Delete
@@ -474,6 +472,15 @@ fn apply_menu_action(state: &mut AppState, action: MenuAction) {
                     name: String::new(),
                     error: None,
                 });
+            }
+        }
+        MenuAction::ImportFiles => {
+            if let AppState::Mounted(mv) = state
+                && let Some(paths) = rfd::FileDialog::new()
+                    .set_title("Import files into this directory")
+                    .pick_files()
+            {
+                import_host_paths(mv, mv.current_dir_clus, &paths);
             }
         }
         MenuAction::ImportFolder => {
@@ -725,13 +732,13 @@ fn move_entry(
     if mv
         .breadcrumbs
         .windows(2)
-        .any(|pair| pair[0].clus == src && pair[1].name == String::from_utf8_lossy(name))
+        .any(|pair| pair[0].clus == src && pair[1].name == name)
     {
         mv.breadcrumbs.truncate(1);
         if let Ok(path) = mv.img.live_directory_path(mv.current_dir_clus) {
             mv.breadcrumbs
                 .extend(path.into_iter().map(|entry| BreadcrumbEntry {
-                    name: entry.name_str().into_owned(),
+                    name: entry.name,
                     clus: entry.clus,
                 }));
         } else {
@@ -743,7 +750,7 @@ fn move_entry(
 }
 
 /// Commit the import and update the directory handles before another GUI
-/// action or another item in a host drop can use the old parent.
+/// action or another item in the batch can use the old parent.
 pub(crate) fn import_host_file(
     mv: &mut MountedVolume,
     parent: i64,
@@ -899,12 +906,12 @@ fn mounted_volume(
     MountedVolume {
         img,
         read_only,
-        space: None,
+        status: None,
         path,
         volume_byte_offset: byte_offset,
         current_dir_clus: root_clus,
         breadcrumbs: vec![BreadcrumbEntry {
-            name: "/".to_string(),
+            name: b"/".to_vec(),
             clus: root_clus,
         }],
         selected_entry: None,
@@ -949,14 +956,16 @@ fn render_welcome(ui: &mut egui::Ui) -> Option<Transition> {
 /// Render the mount dialog. Returns a Transition if the user clicked
 /// Open or Cancel; None otherwise (field edits mutate `form` in place).
 fn render_mount_dialog(ctx: &egui::Context, form: &mut MountForm) -> Option<Transition> {
-    form.poll_detection();
+    if form.poll_detection() {
+        return Some(Transition::SubmitMount);
+    }
     let mut transition = None;
     egui::Window::new("Open RedSea Volume")
         .resizable(false)
         .collapsible(false)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
-            ui.set_min_width(420.0);
+            ui.set_min_width(480.0);
 
             ui.label("Image file");
             ui.horizontal(|ui| {
@@ -970,10 +979,7 @@ fn render_mount_dialog(ctx: &egui::Context, form: &mut MountForm) -> Option<Tran
             });
             ui.horizontal(|ui| {
                 if ui.button("Browse...").clicked() {
-                    let picked = rfd::FileDialog::new()
-                        .add_filter("ISO / image", &["iso", "img", "bin"])
-                        .add_filter("All files", &["*"])
-                        .pick_file();
+                    let picked = picker::open("ISO / image", &["iso", "img", "bin"]).pick_file();
                     if let Some(path) = picked {
                         form.select_image(path, ctx);
                     }
@@ -1003,6 +1009,7 @@ fn render_mount_dialog(ctx: &egui::Context, form: &mut MountForm) -> Option<Tran
                 if ui
                     .add_enabled(form.can_open(), egui::Button::new("Open"))
                     .clicked()
+                    && !form.defer_manual_open()
                 {
                     transition = Some(Transition::SubmitMount);
                 }
@@ -1019,43 +1026,10 @@ fn render_mounted(ui: &mut egui::Ui, mv: &mut MountedVolume) -> Option<Transitio
     // egui establishes modal layers between frames. Disable underlying inputs
     // immediately, including on the first frame after a dialog opens.
     let dialog_open = mv.pending.is_some();
-    let boot = mv.img.boot();
-    let drv_offset = boot.drv_offset;
-    let sects = boot.sects;
-    let root_clus = boot.root_clus;
-    let bitmap_sects = boot.bitmap_sects;
-
-    // Bottom status bar. Always visible once a volume is mounted.
-    egui::Panel::bottom("status_bar").show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(
-                egui::RichText::new(format!(
-                    "{}  {}",
-                    egui_phosphor::regular::HARD_DRIVES,
-                    mv.path.file_name().map_or_else(
-                        || "<unknown>".to_string(),
-                        |s| s.to_string_lossy().into_owned()
-                    ),
-                ))
-                .strong(),
-            );
-            if mv.read_only {
-                ui.label("Read-only");
-            }
-            ui.separator();
-            verify::space_label(ui, mv);
-            ui.separator();
-            ui.label(format!("offset 0x{:X}", mv.volume_byte_offset));
-            ui.separator();
-            ui.label(format!("drv_offset={drv_offset}"));
-            ui.separator();
-            ui.label(format!("sects={sects}"));
-            ui.separator();
-            ui.label(format!("root_clus={root_clus}"));
-            ui.separator();
-            ui.label(format!("bitmap_sects={bitmap_sects}"));
-        });
-    });
+    // Each pane owns its footer, so the two resize handles continue straight
+    // through the status bar even while the user is dragging a divider.
+    let status_height = status::height(ui);
+    verify::update_status(ui.ctx(), mv);
 
     // Limit both dividers so a saved panel width cannot squeeze the name
     // column out of view when the window is narrower than before.
@@ -1063,6 +1037,7 @@ fn render_mounted(ui: &mut egui::Ui, mv: &mut MountedVolume) -> Option<Transitio
     const PREVIEW_MIN: f32 = 260.0;
     let tree_max = (ui.available_width() - LISTING_MIN - PREVIEW_MIN).clamp(160.0, 400.0);
     egui::Panel::left("tree_panel")
+        .frame(egui::Frame::NONE)
         .resizable(true)
         .default_size(220.0)
         .size_range(160.0..=tree_max)
@@ -1070,14 +1045,20 @@ fn render_mounted(ui: &mut egui::Ui, mv: &mut MountedVolume) -> Option<Transitio
             if dialog_open {
                 ui.disable();
             }
-            egui::ScrollArea::both().show(ui, |ui| {
-                crate::panels::tree::show(ui, mv);
-            });
+            status::image(ui, mv, status_height);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::side_top_panel(ui.style()))
+                .show(ui, |ui| {
+                    egui::ScrollArea::both().show(ui, |ui| {
+                        crate::panels::tree::show(ui, mv);
+                    });
+                });
         });
 
     // Reserve the preview pane before laying out the breadcrumb bar.
     let preview_max = (ui.available_width() - LISTING_MIN).clamp(PREVIEW_MIN, 700.0);
     egui::Panel::right("preview_panel")
+        .frame(egui::Frame::NONE)
         .resizable(true)
         .default_size(360.0)
         .size_range(PREVIEW_MIN..=preview_max)
@@ -1085,8 +1066,13 @@ fn render_mounted(ui: &mut egui::Ui, mv: &mut MountedVolume) -> Option<Transitio
             if dialog_open {
                 ui.disable();
             }
-            crate::panels::preview::show(ui, mv);
+            status::boot(ui, mv, status_height);
+            egui::CentralPanel::default()
+                .frame(egui::Frame::side_top_panel(ui.style()))
+                .show(ui, |ui| crate::panels::preview::show(ui, mv));
         });
+
+    status::volume(ui, mv, status_height);
 
     // Place breadcrumbs over the listing between the two side panels.
     egui::Panel::top("breadcrumbs_panel").show(ui, |ui| {
@@ -1165,14 +1151,11 @@ fn render_mounted(ui: &mut egui::Ui, mv: &mut MountedVolume) -> Option<Transitio
 }
 
 // ======================================================================
-// Host file and folder drops
+// Host file and folder imports
 // ======================================================================
 
 /// Import files or folders into the live folder under the pointer, or the
 /// current directory when the drop lands on the background.
-///
-/// Each folder import is staged separately. If the destination grows, subsequent
-/// items use its new cluster. Report the batch results if any item fails.
 fn process_dropped_files(ctx: &egui::Context, mv: &mut crate::state::MountedVolume) {
     if mv.read_only {
         return;
@@ -1182,17 +1165,23 @@ fn process_dropped_files(ctx: &egui::Context, mv: &mut crate::state::MountedVolu
         return;
     }
 
-    let mut results: Vec<(String, Result<(), String>)> = Vec::with_capacity(dropped.len());
+    let destination = transfer::hovered_target(ctx).map_or(mv.current_dir_clus, |t| t.0);
+    import_host_paths(mv, destination, dropped.iter().map(|file| file.path()));
+}
 
-    let mut destination = transfer::hovered_target(ctx).map_or(mv.current_dir_clus, |t| t.0);
-    for file in dropped {
-        let path = file.path();
-        let result = process_single_drop(mv, path, destination).map(|moved| destination = moved);
-        let display = path
-            .file_name()
-            .unwrap_or(path.as_os_str())
-            .to_string_lossy()
-            .into_owned();
+/// File picker and drop imports both follow a relocated destination. Each
+/// item commits separately, so keep going and report any failures together.
+pub(crate) fn import_host_paths(
+    mv: &mut MountedVolume,
+    mut destination: i64,
+    paths: impl IntoIterator<Item = impl AsRef<std::path::Path>>,
+) {
+    let mut results = Vec::new();
+    for path in paths {
+        let path = path.as_ref();
+        let result = import_host_path(mv, path, destination).map(|moved| destination = moved);
+        let basename = path.file_name().unwrap_or(path.as_os_str());
+        let display = compare::display_path(basename.as_encoded_bytes());
         results.push((display, result));
     }
 
@@ -1203,7 +1192,7 @@ fn process_dropped_files(ctx: &egui::Context, mv: &mut crate::state::MountedVolu
 }
 
 /// Import one file or folder and return the updated destination cluster.
-fn process_single_drop(
+fn import_host_path(
     mv: &mut MountedVolume,
     path: &std::path::Path,
     destination: i64,
@@ -1213,14 +1202,18 @@ fn process_single_drop(
         return transfer::import(mv, path, destination);
     }
 
-    // Use the host basename for the new entry.
+    // Match recursive import. Unix basenames may contain arbitrary non-UTF-8
+    // bytes, and names that look identical in lossy text can be distinct.
     let filename_os = path
         .file_name()
         .ok_or_else(|| "cannot derive filename from path".to_string())?;
-    let filename_string = filename_os.to_string_lossy().into_owned();
-    let filename_bytes = filename_string.as_bytes();
+    #[cfg(windows)]
+    if filename_os.to_str().is_none() {
+        return Err("host filename is not valid Unicode".into());
+    }
 
-    import_host_file(mv, destination, filename_bytes, path, false).map_err(|e| e.to_string())
+    import_host_file(mv, destination, filename_os.as_encoded_bytes(), path, false)
+        .map_err(|e| e.to_string())
 }
 
 /// Show the destination of the pending host import in a noninteractive overlay.
@@ -1237,21 +1230,26 @@ fn render_drop_overlay(ctx: &egui::Context, mv: &crate::state::MountedVolume) {
     let path_display = if mv.breadcrumbs.len() <= 1 {
         "/".to_string()
     } else {
-        let parts: Vec<&str> = mv
+        let parts: Vec<_> = mv
             .breadcrumbs
             .iter()
             .skip(1)
-            .map(|b| b.name.as_str())
+            .map(|b| compare::display_path(&b.name))
             .collect();
         format!("/{}", parts.join("/"))
     };
 
-    let target = transfer::hovered_target(ctx).map_or(path_display, |t| t.1);
-    let label = if hovered_count == 1 {
-        format!("Drop to import into {target}")
-    } else {
-        format!("Drop to import {hovered_count} items into {target}")
+    let mut label = match hovered_count {
+        1 => "Drop to import".to_owned(),
+        n => format!("Drop to import {n} items"),
     };
+    // Some native drags deliver a file list before the first position.
+    // Don't promise the open directory when the actual target is unknown.
+    if ctx.input(|i| i.pointer.hover_pos().is_some()) {
+        let target = transfer::hovered_target(ctx).map_or(path_display, |t| t.1);
+        label.push_str(" into ");
+        label.push_str(&target);
+    }
 
     egui::Area::new(egui::Id::unique("drop_overlay"))
         .interactable(false)
