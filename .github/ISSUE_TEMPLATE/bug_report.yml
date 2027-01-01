@@ -14,8 +14,10 @@ body:
       label: Paladin version and operating system
       description: |
         Include the release number or commit ID and the operating system.
-        Run `paladinfs --version` on Linux or `.\paladinfs.exe --version` in
-        PowerShell. For Linux desktop issues, include X11 or Wayland.
+        From the extracted folder, run `./bin/paladinfs --version` on Linux
+        or `.\paladinfs.exe --version` in PowerShell. If Paladin is on your
+        `PATH`, run `paladinfs --version`. For Linux desktop issues, include
+        X11 or Wayland.
       placeholder: Paladin 1.1.0 on Debian 13 amd64, Wayland
     validations:
       required: true

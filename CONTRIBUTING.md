@@ -57,6 +57,7 @@ and which checks you ran. For a bug fix, include a regression test when
 possible. A screenshot helps reviewers check visible GUI changes.
 
 If you edit the [RedSea specification](REDSEA-SPEC.md), update the root file
-and run `python tools/sync_package_docs.py` to refresh the package copies.
+and refresh the package copies. Run `python tools/sync_package_docs.py` on
+Windows or `python3 tools/sync_package_docs.py` on Debian.
 Include those changes in the same pull request. Keep disk images, extracted
 TempleOS files and build outputs out of the commit.

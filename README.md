@@ -4,25 +4,33 @@ Browse and edit **TempleOS RedSea** disk images on Windows and Linux. Preview
 compressed HolyC files, export folders, or build a bootable ISO with your own project.
 Paladin includes a desktop app, the `paladinfs` command-line tool and a Rust library.
 
-**[Downloads, checksums and release notes](https://github.com/fullread/Paladin/releases)** · [Windows quick start](#windows-quick-start) · [Linux quick start](#linux-quick-start)
+**[1.1.0 release notes](https://github.com/fullread/Paladin/releases/tag/v1.1.0)** · [Windows quick start](#windows-quick-start) · [Linux quick start](#linux-quick-start)
 
 [Desktop guide](#desktop-guide) · [CLI reference](#cli) · [Rust library](#rust-library) · [Build and test](#building-and-testing) · [RedSea specification](REDSEA-SPEC.md) · [Contributing](#feedback-and-contributions)
 
-Look for **v1.1.0** on the releases page. If the version you need is not
-listed, [build from source](#building-and-testing) using the matching checkout.
+## Downloads
 
-| Platform | Archive |
-| --- | --- |
-| Windows x64 | `Paladin-1.1.0-windows-x64.zip` |
-| Linux on Debian 13 amd64 (X11 or Wayland) | `Paladin-1.1.0-debian-amd64.tar.gz` |
-| Source for both platforms | `Paladin-1.1.0-source.zip` |
+| Platform | Paladin 1.1.0 | SHA-256 |
+| --- | --- | --- |
+| Windows x64 | [Windows ZIP](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-windows-x64.zip) | [Windows checksum](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-windows-x64.zip.sha256) |
+| Debian 13 amd64 (X11 or Wayland) | [Linux tarball](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-debian-amd64.tar.gz) | [Debian checksum](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-debian-amd64.tar.gz.sha256) |
+| Source for both platforms | [Source ZIP](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-source.zip) | [Source checksum](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-source.zip.sha256) |
+
+![Paladin on Windows showing the Demo folder and expanded Directives.HC.Z source on a read-only, bootable TempleOS ISO](https://raw.githubusercontent.com/fullread/Paladin/main/.github/assets/paladin-windows.png)
+
+<details>
+<summary>View Paladin on Debian 13 with KDE Plasma</summary>
+
+![Paladin on Debian 13 showing the expanded StartOS.HC.Z source on a read-only, bootable TempleOS ISO](https://raw.githubusercontent.com/fullread/Paladin/main/.github/assets/paladin-debian.png)
+
+</details>
 
 ## Windows quick start
 
-Extract the entire **Windows x64 ZIP** and run `paladin.exe`. The portable
-build uses Windows OpenGL and requires no installation. The executables
-are [unsigned](#windows-code-signing). Follow [Open your first image](#open-your-first-image)
-to try the desktop app.
+The portable build uses Windows OpenGL and requires no installation.
+The executables are unsigned. [Verify the ZIP](#windows-code-signing),
+extract the entire archive and run `paladin.exe` to
+[open your first image](#open-your-first-image).
 
 To try the CLI without an existing disk image, open PowerShell in the extracted
 folder. Choose a new filename for the blank RedSea data ISO.
@@ -44,24 +52,27 @@ sha256sum -c Paladin-1.1.0-debian-amd64.tar.gz.sha256
 ```
 
 Extract the archive and open a terminal in the folder containing `bin/` and
-`share/`. Run `./bin/paladin` to start the desktop app or
-`./bin/paladinfs --version` to check the CLI. For menu integration and the
-Wayland shield icon, follow the Linux quick start included with the archive.
+`share/`. Run `./bin/paladin` to [open your first image](#open-your-first-image)
+or `./bin/paladinfs --version` to check the CLI. For menu integration and
+the Wayland shield icon, see `START-HERE.txt` in the archive.
 If you have the source tree, see [Debian 13 source build](#debian-13-source-build).
 
 ## Open your first image
 
-1. Click the splash screen or press a key. Choose **File → Open ISO...** and
-   select your own TempleOS ISO or raw disk image.
-2. Select **Open read-only** to protect the original. Select the detected
-   volume and click **Open**. Double-click a file to preview its contents.
+1. Click the splash screen or press a key. Choose **File → Open ISO...**,
+   then **Browse...** to select your own TempleOS ISO or raw disk image.
+2. Select **Open read-only** to protect the original. If several volumes
+   appear, select one. Click **Open** and double-click a file to preview it.
 3. Choose **Save as…** to export a file or **Save expanded…** to export the
    decoded bytes of a TempleOS `.Z` archive.
 
 **Writable mounting is the default.** Edits affect the image directly.
-Use **File → Edit a copy…** on a read-only mount to make changes in a separate file.
+On a read-only mount, choose **File → Edit a copy…** to work on a separate
+file. The copy has the same amount of free space as the original.
 
-![Paladin on Windows showing the Demos folder of a read-only RedSea image and the expanded HolyC source of Fibonacci.HC.Z](https://raw.githubusercontent.com/fullread/Paladin/main/.github/assets/paladin-preview.jpg)
+**Adding files to the stock TempleOS 5.03 ISO?** The disc is full.
+[Create a larger bootable ISO](#create-an-iso) with a RedSea capacity of
+64 MiB to get about 47.5 MiB free.
 
 ### Platforms and source builds
 
@@ -85,14 +96,16 @@ Paladin is free, public-domain software distributed without a commercial
 code-signing certificate. Windows may display an unrecognized publisher
 warning.
 
-To verify the Windows download, run this command in PowerShell in the
-download folder. Compare the hash with the matching `.zip.sha256` file
-from [GitHub Releases](https://github.com/fullread/Paladin/releases).
-You can also [build from source](#building-and-testing).
+Save the [Windows ZIP](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-windows-x64.zip)
+and its [SHA-256 checksum](https://github.com/fullread/Paladin/releases/download/v1.1.0/Paladin-1.1.0-windows-x64.zip.sha256)
+in the same folder. Run this command there in PowerShell and compare the
+hash with the value in the `.sha256` file before extracting the ZIP.
 
 ```powershell
 Get-FileHash .\Paladin-1.1.0-windows-x64.zip -Algorithm SHA256
 ```
+
+You can also [build from source](#building-and-testing).
 
 ## Desktop guide
 
@@ -158,8 +171,13 @@ Choose **File → Create ISO…**, select a disc type, and save to a new filenam
 | Disc type | What to select | Result |
 |---|---|---|
 | **Blank RedSea data ISO** | A capacity of 1–4095 MiB (default 16 MiB) | Opens an empty RedSea volume for editing. An ordinary ISO reader can extract the volume, including later edits, as `REDSEA.IMG`. The optical headers and directory add 50 KiB to the selected capacity. |
-| **Bootable TempleOS ISO** | A bootable TempleOS 5.03 distribution ISO and an optional total RedSea capacity in MiB | A blank capacity keeps the original volume size. With no project folder, that gives a byte-for-byte copy. A project import needs free sectors. Choosing 64 MiB gives the stock distribution about 47.5 MiB free before import. |
+| **Bootable TempleOS ISO** | A bootable TempleOS 5.03 distribution ISO and an optional total RedSea capacity in MiB | Leave the capacity blank to keep the original volume size. With no project folder, that gives a byte-for-byte copy. |
 | **Standard data ISO from folder** | A host folder | Writes its files and subdirectories to an ISO 9660 disc with Joliet filenames. Open it with your operating system or an archive reader. Click **Done** in Paladin to return to the previous workspace. |
+
+The stock TempleOS 5.03 ISO has no free space. To make a larger copy,
+select **Bootable TempleOS ISO** and use **Choose source ISO…** to select
+the original. Enter `64` in **RedSea capacity (MiB)**. Click **Create and open…**
+and save under a new name. The new volume has about 47.5 MiB free before import.
 
 Bootable builds need a stable template for the entire copy. If Paladin has the template open for editing, close that mount or reopen it read-only before building. This also applies to resized discs and saved recipes.
 
@@ -174,7 +192,20 @@ ISO inside its source folder.
 
 ### Working with a project folder
 
-Open a RedSea image and drag a host project folder onto `Home` in the tree or listing. Dropping onto empty space or choosing **File → Import folder…** imports into the current directory. The import creates a new folder under its original name, including nested and empty directories. An existing live name or an invalid RedSea filename stops the import. Files retain their stored bytes, including existing `.Z` archives.
+Check the free space in the status bar before importing. For the stock
+TempleOS 5.03 ISO, [create a larger bootable ISO](#create-an-iso) first.
+
+For a Git project, copy the files you want to import into a separate folder.
+Leave out directories whose names start with a dot, such as `.git` and
+`.github`. Paladin rejects these directory names anywhere in the tree
+because TempleOS skips them during disk checks.
+
+Open the destination image for editing and drag the project folder onto
+`Home` in the tree or listing. Dropping onto empty space or choosing
+**File → Import folder…** imports into the current directory. The import
+creates a new folder under its original name, including nested and empty
+directories. An existing live name or an invalid RedSea filename stops
+the import. Files retain their stored bytes, including existing `.Z` archives.
 
 Folder import streams each file into the staged image. For imports and recursive Paste, Paladin keeps up to 1 MiB of journal data in memory and spills larger journals to the host temporary directory. On a fully backed image, allow roughly twice the bytes being written for the original and replacement sector data. Large directory trees also need memory for their file records and allocation map. The GUI can be busy until the transfer finishes.
 
@@ -198,13 +229,18 @@ Open **View → Allocation map…** to see how those sectors are distributed. Ho
 
 ### Building and booting a custom distribution
 
-In **File → Create ISO… → Bootable TempleOS ISO**, select the distribution, set a capacity, and choose **Choose project folder…**. Set **New folder inside the ISO** to a path such as `/Home/MyProject`. Its parent must already exist. **Save recipe…** records those settings as JSON. **Load recipe…** restores them for the next build. Each build imports the current host contents into a fresh copy of the template.
+[Prepare your project folder](#working-with-a-project-folder) before building.
+In **File → Create ISO… → Bootable TempleOS ISO**, select the distribution, set a capacity, and click **Choose project folder…**. Set **New folder inside the ISO** to a path such as `/Home/MyProject`. Its parent must already exist. **Save recipe…** records those settings as JSON. **Load recipe…** restores them for the next build. Each build imports the current host contents into a fresh copy of the template.
 
 **Create and open…** builds the ISO in a temporary file and opens it once the import and boot checks succeed. A failed rebuild preserves the previous output.
 
 To replace a previous output, first choose **File → Close Volume** if this window has that ISO or a hard link to it mounted, even read-only. Close any other session editing the output. A separate distribution template can stay mounted read-only. Then open **File → Create ISO…**, load the recipe, enable **Allow replacing the selected output ISO**, and choose the previous output.
 
-With a bootable image open, choose **File → Boot in QEMU…**. Paladin looks for the x86-64 QEMU system emulator on your PATH. On Windows it also checks the usual installation folder. If the search fails, select the executable when prompted. QEMU starts with the ISO as a read-only CD, 512 MiB of memory, two CPUs, and networking disabled. Close the VM window to resume edits.
+With a bootable TempleOS ISO open, choose **File → Boot in QEMU…**.
+This action boots from a virtual CD. A raw disk image can show **Bootable**
+in the status bar and still require a hard-disk setup in QEMU.
+
+Paladin looks for the x86-64 QEMU system emulator on your `PATH`. On Windows it also checks the usual installation folder. If the search fails, select the executable when prompted. QEMU starts with the ISO as a read-only CD, 512 MiB of memory, two CPUs, and networking disabled. Close the VM window to resume edits.
 
 ### Add files and inspect timestamps
 
@@ -854,7 +890,8 @@ and license. The [root specification](REDSEA-SPEC.md) links to files in your
 checkout. The two package copies link to the matching release tag on GitHub.
 Native HolyC citations use the optional [reference files](#release-tests-with-templeos-fixtures).
 After changing the specification, license or workspace version, run
-`python tools/sync_package_docs.py` before packaging.
+`python tools/sync_package_docs.py` on Windows or
+`python3 tools/sync_package_docs.py` on Debian before packaging.
 
 Run the following commands from the full Paladin workspace. For Linux
 prerequisites, see [Debian 13 source build](#debian-13-source-build).
